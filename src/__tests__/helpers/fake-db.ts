@@ -21,6 +21,12 @@ export interface FakeDb {
   _rows: {
     cache: Map<string, { payload: string; fetched_at: string }>;
     codeforces: Map<string, { payload: string; last_synced_at: string }>;
+    leetcode: Map<string, { payload: string; last_synced_at: string }>;
+    codechef: Map<string, { payload: string; last_updated_at: string }>;
+    contests: Map<string, { payload: string; fetched_at: string }>;
+    reminders: Map<string, Record<string, unknown>>;
+    reminderSettings: { payload: string; updated_at: string } | null;
+    snapshots: Map<string, Record<string, unknown>>;
     ops: OpRow[];
   };
 }
@@ -43,13 +49,31 @@ function now(): string {
 export function createFakeDb(): FakeDb {
   const cache = new Map<string, { payload: string; fetched_at: string }>();
   const codeforces = new Map<string, { payload: string; last_synced_at: string }>();
+  const leetcode = new Map<string, { payload: string; last_synced_at: string }>();
+  const codechef = new Map<string, { payload: string; last_updated_at: string }>();
+  const contests = new Map<string, { payload: string; fetched_at: string }>();
+  const reminders = new Map<string, Record<string, unknown>>();
+  let reminderSettings: { payload: string; updated_at: string } | null = null;
+  const snapshots = new Map<string, Record<string, unknown>>();
   const ops: OpRow[] = [];
   let nextOpId = 1;
 
   const cacheKey = (userId: unknown, entity: unknown) => `${String(userId)}|${String(entity)}`;
 
   return {
-    _rows: { cache, codeforces, ops },
+    _rows: {
+      cache,
+      codeforces,
+      leetcode,
+      codechef,
+      contests,
+      reminders,
+      get reminderSettings() {
+        return reminderSettings;
+      },
+      snapshots,
+      ops,
+    },
 
     async runAsync(sql, ...params) {
       // --- server_cache upsert -------------------------------------------
@@ -94,6 +118,131 @@ export function createFakeDb(): FakeDb {
           }
         }
         return { lastInsertRowId: 0, changes };
+      }
+
+      // --- leetcode_cache upsert / delete --------------------------------
+      if (sql.includes('INSERT INTO leetcode_cache')) {
+        const [userId, usernameKey, payload, lastSyncedAt] = params as [
+          string,
+          string,
+          string,
+          string,
+        ];
+        leetcode.set(cacheKey(userId, usernameKey), { payload, last_synced_at: lastSyncedAt });
+        return { lastInsertRowId: 0, changes: 1 };
+      }
+
+      if (sql.includes('DELETE FROM leetcode_cache WHERE user_id = ? AND username_key = ?')) {
+        const [userId, usernameKey] = params as [string, string];
+        const deleted = leetcode.delete(cacheKey(userId, usernameKey));
+        return { lastInsertRowId: 0, changes: deleted ? 1 : 0 };
+      }
+
+      if (sql.includes('DELETE FROM leetcode_cache WHERE user_id = ?')) {
+        const [userId] = params as [string];
+        let changes = 0;
+        for (const key of [...leetcode.keys()]) {
+          if (key.startsWith(`${userId}|`)) {
+            leetcode.delete(key);
+            changes += 1;
+          }
+        }
+        return { lastInsertRowId: 0, changes };
+      }
+
+      // --- codechef_cache upsert / delete --------------------------------
+      if (sql.includes('INSERT INTO codechef_cache')) {
+        const [userId, usernameKey, payload, lastUpdatedAt] = params as [
+          string,
+          string,
+          string,
+          string,
+        ];
+        codechef.set(cacheKey(userId, usernameKey), { payload, last_updated_at: lastUpdatedAt });
+        return { lastInsertRowId: 0, changes: 1 };
+      }
+
+      if (sql.includes('DELETE FROM codechef_cache WHERE user_id = ? AND username_key = ?')) {
+        const [userId, usernameKey] = params as [string, string];
+        const deleted = codechef.delete(cacheKey(userId, usernameKey));
+        return { lastInsertRowId: 0, changes: deleted ? 1 : 0 };
+      }
+
+      if (sql.includes('DELETE FROM codechef_cache WHERE user_id = ?')) {
+        const [userId] = params as [string];
+        let changes = 0;
+        for (const key of [...codechef.keys()]) {
+          if (key.startsWith(`${userId}|`)) {
+            codechef.delete(key);
+            changes += 1;
+          }
+        }
+        return { lastInsertRowId: 0, changes };
+      }
+
+      // --- contest_cache upsert ------------------------------------------
+      if (sql.includes('INSERT INTO contest_cache')) {
+        const [platform, payload, fetchedAt] = params as [string, string, string];
+        contests.set(platform, { payload, fetched_at: fetchedAt });
+        return { lastInsertRowId: 0, changes: 1 };
+      }
+
+      // --- contest_reminders & reminder_settings -------------------------
+      if (sql.includes('INSERT INTO reminder_settings')) {
+        const [payload, updatedAt] = params as [string, string];
+        reminderSettings = { payload, updated_at: updatedAt };
+        return { lastInsertRowId: 1, changes: 1 };
+      }
+
+      if (sql.includes('INSERT INTO contest_reminders')) {
+        const [
+          contestKey,
+          platform,
+          contestId,
+          contestName,
+          startAtUtc,
+          leadMinutes,
+          notifyAtUtc,
+          notificationId,
+          scheduledAtUtc,
+        ] = params as [string, string, string, string, string, number, string, string, string];
+        reminders.set(contestKey, {
+          contest_key: contestKey,
+          platform,
+          contest_id: contestId,
+          contest_name: contestName,
+          start_at_utc: startAtUtc,
+          lead_minutes: leadMinutes,
+          notify_at_utc: notifyAtUtc,
+          notification_id: notificationId,
+          scheduled_at_utc: scheduledAtUtc,
+        });
+        return { lastInsertRowId: 0, changes: 1 };
+      }
+
+      if (sql.includes('DELETE FROM contest_reminders WHERE contest_key = ?')) {
+        const [contestKey] = params as [string];
+        const deleted = reminders.delete(contestKey);
+        return { lastInsertRowId: 0, changes: deleted ? 1 : 0 };
+      }
+
+      // --- progress_snapshots upsert -------------------------------------
+      if (sql.includes('INSERT INTO progress_snapshots')) {
+        const [userId, platform, snapshotDate, payload, capturedAt] = params as [
+          string,
+          string,
+          string,
+          string,
+          string,
+        ];
+        snapshots.set(`${userId}|${platform}|${snapshotDate}`, {
+          user_id: userId,
+          platform,
+          snapshot_date: snapshotDate,
+          payload,
+          captured_at: capturedAt,
+        });
+        return { lastInsertRowId: 0, changes: 1 };
       }
 
       // --- pending_ops insert --------------------------------------------
@@ -190,6 +339,32 @@ export function createFakeDb(): FakeDb {
         return row ? (row as unknown as T) : null;
       }
 
+      // --- leetcode_cache read ---------------------------------------------
+      if (sql.includes('FROM leetcode_cache WHERE user_id = ? AND username_key = ?')) {
+        const [userId, usernameKey] = params as [string, string];
+        const row = leetcode.get(cacheKey(userId, usernameKey));
+        return row ? (row as unknown as T) : null;
+      }
+
+      // --- codechef_cache read ---------------------------------------------
+      if (sql.includes('FROM codechef_cache WHERE user_id = ? AND username_key = ?')) {
+        const [userId, usernameKey] = params as [string, string];
+        const row = codechef.get(cacheKey(userId, usernameKey));
+        return row ? (row as unknown as T) : null;
+      }
+
+      // --- contest_cache read ----------------------------------------------
+      if (sql.includes('FROM contest_cache WHERE platform = ?')) {
+        const [platform] = params as [string];
+        const row = contests.get(platform);
+        return row ? (row as unknown as T) : null;
+      }
+
+      // --- reminder_settings read ------------------------------------------
+      if (sql.includes('FROM reminder_settings WHERE id = 1')) {
+        return reminderSettings ? (reminderSettings as unknown as T) : null;
+      }
+
       // --- pending_ops by id ----------------------------------------------
       if (sql.includes('SELECT * FROM pending_ops WHERE id = ?')) {
         const [id] = params as [number];
@@ -215,6 +390,30 @@ export function createFakeDb(): FakeDb {
     },
 
     async getAllAsync<T>(sql: string, ...params: unknown[]): Promise<T[]> {
+      // --- contest_reminders list ------------------------------------------
+      if (sql.includes('FROM contest_reminders')) {
+        return [...reminders.values()] as unknown as T[];
+      }
+
+      // --- progress_snapshots list -----------------------------------------
+      if (sql.includes('FROM progress_snapshots WHERE user_id = ? AND platform = ?')) {
+        const [userId, platform] = params as [string, string];
+        return [...snapshots.values()]
+          .filter((r) => r.user_id === userId && r.platform === platform)
+          .sort((a, b) =>
+            String(a.snapshot_date).localeCompare(String(b.snapshot_date)),
+          ) as unknown as T[];
+      }
+
+      if (sql.includes('FROM progress_snapshots WHERE user_id = ?')) {
+        const [userId] = params as [string];
+        return [...snapshots.values()]
+          .filter((r) => r.user_id === userId)
+          .sort((a, b) =>
+            String(a.snapshot_date).localeCompare(String(b.snapshot_date)),
+          ) as unknown as T[];
+      }
+
       // --- pending_ops list ------------------------------------------------
       if (sql.includes('FROM pending_ops WHERE user_id = ? AND status = ?')) {
         const [userId, status] = params as [string, string];

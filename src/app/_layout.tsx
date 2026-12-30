@@ -1,4 +1,5 @@
-import { DarkTheme, DefaultTheme, Stack, ThemeProvider } from 'expo-router';
+import * as Notifications from 'expo-notifications';
+import { DarkTheme, DefaultTheme, router, Stack, ThemeProvider } from 'expo-router';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { useNetworkState } from 'expo-network';
 import { StatusBar } from 'expo-status-bar';
@@ -6,12 +7,19 @@ import { SQLiteProvider, useSQLiteContext } from 'expo-sqlite';
 import { Suspense, useEffect, useMemo, useRef } from 'react';
 import { ActivityIndicator, StyleSheet, View } from 'react-native';
 
+import { recordProgressSnapshot } from '@/analytics/snapshots';
 import { DATABASE_NAME, migrateDatabase } from '@/db';
 import { useColorSchemePreference, useTheme } from '@/hooks/use-theme';
+import { configureNotificationHandler } from '@/platforms/contests/notifications';
 import { useAuthStore } from '@/store/auth';
+import { useCodeChefStore } from '@/store/codechef';
 import { useCodeforcesStore } from '@/store/codeforces';
 import { useDataStore } from '@/store/data';
+import { useLeetCodeStore } from '@/store/leetcode';
+import { useRemindersStore } from '@/store/reminders';
 import { useSettingsStore } from '@/store/settings';
+
+configureNotificationHandler();
 
 const queryClient = new QueryClient({
   defaultOptions: {
@@ -92,6 +100,20 @@ function AppShell() {
   const hydrateCodeforces = useCodeforcesStore((state) => state.hydrate);
   const resetCodeforces = useCodeforcesStore((state) => state.reset);
 
+  const hydrateLeetCode = useLeetCodeStore((state) => state.hydrate);
+  const resetLeetCode = useLeetCodeStore((state) => state.reset);
+
+  const hydrateCodeChef = useCodeChefStore((state) => state.hydrate);
+  const resetCodeChef = useCodeChefStore((state) => state.reset);
+
+  const cfSnapshot = useCodeforcesStore((state) => state.snapshot);
+  const cfFromCache = useCodeforcesStore((state) => state.fromCache);
+  const lcSnapshot = useLeetCodeStore((state) => state.snapshot);
+  const lcFromCache = useLeetCodeStore((state) => state.fromCache);
+  const ccSnapshot = useCodeChefStore((state) => state.snapshot);
+
+  const hydrateReminders = useRemindersStore((state) => state.hydrate);
+
   const network = useNetworkState();
   const online = network.isConnected !== false;
 
@@ -102,6 +124,22 @@ function AppShell() {
   useEffect(() => {
     void hydrate(db);
   }, [db, hydrate]);
+
+  // Reconcile persisted local contest reminders with OS on launch.
+  useEffect(() => {
+    void hydrateReminders(db);
+  }, [db, hydrateReminders]);
+
+  // Open Contests tab when user taps a local contest reminder notification.
+  useEffect(() => {
+    const subscription = Notifications.addNotificationResponseReceivedListener((response) => {
+      const route = response.notification.request.content.data?.route;
+      if (route === '/contests') {
+        router.push('/contests');
+      }
+    });
+    return () => subscription.remove();
+  }, []);
 
   // 1. Restore the persisted session once on launch.
   useEffect(() => {
@@ -124,8 +162,10 @@ function AppShell() {
     if (authStatus === 'unauthenticated' && dataStatus !== 'idle') {
       resetData();
       resetCodeforces();
+      resetLeetCode();
+      resetCodeChef();
     }
-  }, [authStatus, dataStatus, resetData, resetCodeforces]);
+  }, [authStatus, dataStatus, resetData, resetCodeforces, resetLeetCode, resetCodeChef]);
 
   // 4b. Cache-first hydration of Codeforces snapshot for linked handle.
   const cfHandle = accounts.find((account) => account.platform === 'codeforces')?.username ?? null;
@@ -136,6 +176,60 @@ function AppShell() {
       resetCodeforces();
     }
   }, [signedIn, authUser, cfHandle, db, hydrateCodeforces, resetCodeforces]);
+
+  // 4c. Cache-first hydration of LeetCode snapshot for linked username.
+  const lcHandle = accounts.find((account) => account.platform === 'leetcode')?.username ?? null;
+  useEffect(() => {
+    if (signedIn && authUser && lcHandle) {
+      void hydrateLeetCode(db, authUser.id, lcHandle);
+    } else {
+      resetLeetCode();
+    }
+  }, [signedIn, authUser, lcHandle, db, hydrateLeetCode, resetLeetCode]);
+
+  // 4d. Cache-first hydration of CodeChef manual stats for linked username.
+  const ccHandle = accounts.find((account) => account.platform === 'codechef')?.username ?? null;
+  useEffect(() => {
+    if (signedIn && authUser && ccHandle) {
+      void hydrateCodeChef(db, authUser.id, ccHandle);
+    } else {
+      resetCodeChef();
+    }
+  }, [signedIn, authUser, ccHandle, db, hydrateCodeChef, resetCodeChef]);
+
+  // 4e. Record daily local progress snapshots after successful live syncs / manual saves.
+  useEffect(() => {
+    if (signedIn && authUser && cfSnapshot && !cfFromCache) {
+      void recordProgressSnapshot(db, authUser.id, 'codeforces', {
+        totalSolved: cfSnapshot.stats.uniqueSolvedCount,
+        rating: cfSnapshot.stats.currentRating,
+        contests: cfSnapshot.stats.ratedContests,
+      });
+    }
+  }, [signedIn, authUser, cfSnapshot, cfFromCache, db]);
+
+  useEffect(() => {
+    if (signedIn && authUser && lcSnapshot && !lcFromCache) {
+      void recordProgressSnapshot(db, authUser.id, 'leetcode', {
+        totalSolved: lcSnapshot.solved.total,
+        rating: lcSnapshot.contest.rating,
+        contests: lcSnapshot.contest.attendedContestsCount,
+        easy: lcSnapshot.solved.easy,
+        medium: lcSnapshot.solved.medium,
+        hard: lcSnapshot.solved.hard,
+      });
+    }
+  }, [signedIn, authUser, lcSnapshot, lcFromCache, db]);
+
+  useEffect(() => {
+    if (signedIn && authUser && ccSnapshot) {
+      void recordProgressSnapshot(db, authUser.id, 'codechef', {
+        totalSolved: ccSnapshot.totalSolved,
+        rating: ccSnapshot.rating,
+        contests: null,
+      });
+    }
+  }, [signedIn, authUser, ccSnapshot, db]);
 
   // 5. Retry queued offline edits when connectivity returns…
   const unsyncedCount = useDataStore((state) => state.unsyncedCount);
@@ -191,6 +285,7 @@ function AppShell() {
         <Stack.Protected guard={signedIn && onboardingCompleted}>
           <Stack.Screen name="(tabs)" />
           <Stack.Screen name="accounts" />
+          <Stack.Screen name="analytics" />
         </Stack.Protected>
       </Stack>
     </>

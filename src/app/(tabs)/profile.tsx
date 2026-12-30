@@ -4,7 +4,9 @@ import { useSQLiteContext } from 'expo-sqlite';
 import { Minus, Plus } from 'lucide-react-native';
 import { Pressable, StyleSheet, Switch, View } from 'react-native';
 
+import { CodeChefCard } from '@/components/codechef-card';
 import { CodeforcesCard } from '@/components/codeforces-card';
+import { LeetCodeCard } from '@/components/leetcode-card';
 import { PlatformBadge } from '@/components/platform-badge';
 import { PrimaryButton } from '@/components/form-fields';
 import { ScreenContainer } from '@/components/screen-container';
@@ -128,10 +130,32 @@ export default function ProfileScreen() {
       <View style={styles.section}>
         <SectionHeader
           title="Codeforces (live)"
-          subtitle="Verified and synced from the official Codeforces API"
+          subtitle="Fetched from the official Codeforces API · ownership unverified"
         />
         <CodeforcesCard />
       </View>
+
+      <View style={styles.section}>
+        <SectionHeader
+          title="LeetCode (live)"
+          subtitle="Public GraphQL (unofficial) · ownership unverified"
+        />
+        <LeetCodeCard />
+      </View>
+
+      <View style={styles.section}>
+        <SectionHeader
+          title="CodeChef"
+          subtitle="Manual entry (no public unauthenticated JSON API) · ownership unverified"
+        />
+        <CodeChefCard />
+      </View>
+
+      <PrimaryButton
+        label="View skill analytics"
+        variant="ghost"
+        onPress={() => router.push('/analytics')}
+      />
 
       <View style={styles.section}>
         <SectionHeader

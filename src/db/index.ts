@@ -14,7 +14,7 @@ export type AppDatabase = Pick<
   'runAsync' | 'getFirstAsync' | 'getAllAsync' | 'withTransactionAsync'
 >;
 
-const DATABASE_VERSION = 3;
+const DATABASE_VERSION = 8;
 
 /**
  * Runs before `SQLiteProvider` renders the app. Bump `DATABASE_VERSION` and add
@@ -75,6 +75,81 @@ export async function migrateDatabase(db: SQLite.SQLiteDatabase): Promise<void> 
         payload TEXT NOT NULL,
         last_synced_at TEXT NOT NULL,
         PRIMARY KEY (user_id, handle_key)
+      );
+    `);
+  }
+
+  if (current <= 3) {
+    // v4: LeetCode public profile/stats/recent-accepted cache (Task 004).
+    // Keyed by (user_id, username_key) to prevent cross-account leakage.
+    await db.execAsync(`
+      CREATE TABLE IF NOT EXISTS leetcode_cache (
+        user_id TEXT NOT NULL,
+        username_key TEXT NOT NULL,
+        payload TEXT NOT NULL,
+        last_synced_at TEXT NOT NULL,
+        PRIMARY KEY (user_id, username_key)
+      );
+    `);
+  }
+
+  if (current <= 4) {
+    // v5: CodeChef manual-entry statistics cache (Task 005).
+    // Keyed by (user_id, username_key) to prevent cross-account leakage.
+    await db.execAsync(`
+      CREATE TABLE IF NOT EXISTS codechef_cache (
+        user_id TEXT NOT NULL,
+        username_key TEXT NOT NULL,
+        payload TEXT NOT NULL,
+        last_updated_at TEXT NOT NULL,
+        PRIMARY KEY (user_id, username_key)
+      );
+    `);
+  }
+
+  if (current <= 5) {
+    // v6: Public multi-platform contest calendar cache (Task 007.1).
+    await db.execAsync(`
+      CREATE TABLE IF NOT EXISTS contest_cache (
+        platform TEXT PRIMARY KEY NOT NULL CHECK (platform IN ('codeforces', 'leetcode', 'codechef')),
+        payload TEXT NOT NULL,
+        fetched_at TEXT NOT NULL
+      );
+    `);
+  }
+
+  if (current <= 6) {
+    // v7: Local contest reminders and notification preferences (Task 007.2).
+    await db.execAsync(`
+      CREATE TABLE IF NOT EXISTS contest_reminders (
+        contest_key TEXT PRIMARY KEY NOT NULL,
+        platform TEXT NOT NULL CHECK (platform IN ('codeforces', 'leetcode', 'codechef')),
+        contest_id TEXT NOT NULL,
+        contest_name TEXT NOT NULL,
+        start_at_utc TEXT NOT NULL,
+        lead_minutes INTEGER NOT NULL,
+        notify_at_utc TEXT NOT NULL,
+        notification_id TEXT NOT NULL,
+        scheduled_at_utc TEXT NOT NULL
+      );
+      CREATE TABLE IF NOT EXISTS reminder_settings (
+        id INTEGER PRIMARY KEY CHECK (id = 1),
+        payload TEXT NOT NULL,
+        updated_at TEXT NOT NULL
+      );
+    `);
+  }
+
+  if (current <= 7) {
+    // v8: Lightweight daily historical progress snapshots (Task 009).
+    await db.execAsync(`
+      CREATE TABLE IF NOT EXISTS progress_snapshots (
+        user_id TEXT NOT NULL,
+        platform TEXT NOT NULL CHECK (platform IN ('codeforces', 'leetcode', 'codechef')),
+        snapshot_date TEXT NOT NULL,
+        payload TEXT NOT NULL,
+        captured_at TEXT NOT NULL,
+        PRIMARY KEY (user_id, platform, snapshot_date)
       );
     `);
   }
