@@ -1,56 +1,78 @@
-# Welcome to your Expo app 👋
+# CodeClimb
 
-This is an [Expo](https://expo.dev) project created with [`create-expo-app`](https://www.npmjs.com/package/create-expo-app).
+A cross-platform competitive programming companion for Android and iOS. CodeClimb tracks
+LeetCode, Codeforces and CodeChef progress through daily problem planning, contest tracking
+and upsolving.
 
-## Get started
+Built with Expo (SDK 58), Expo Router, TypeScript (strict), Zustand, Expo SQLite and
+TanStack Query.
 
-1. Install dependencies
+## Requirements
 
-   ```bash
-   npm install
-   ```
+- Node.js 20+
+- For iOS: Xcode + iOS Simulator
+- For Android: Android SDK + emulator (or a device with USB debugging)
 
-2. Start the app
-
-   ```bash
-   npx expo start
-   ```
-
-In the output, you'll find options to open the app in a
-
-- [development build](https://docs.expo.dev/develop/development-builds/introduction/)
-- [Android emulator](https://docs.expo.dev/workflow/android-studio-emulator/)
-- [iOS simulator](https://docs.expo.dev/workflow/ios-simulator/)
-- [Expo Go](https://expo.dev/go), a limited sandbox for trying out app development with Expo
-
-You can start developing by editing the files inside the **src/app** directory. This project uses [file-based routing](https://docs.expo.dev/router/introduction).
-
-## Get a fresh project
-
-When you're ready, run:
+## Install
 
 ```bash
-npm run reset-project
+npm install
 ```
 
-This command will move the starter code to the **example** directory and create a blank **src/app** directory where you can start developing.
+## Run
 
-### Other setup steps
+```bash
+npx expo start          # dev server, then press a (Android) / i (iOS)
+npx expo start --android
+npx expo start --ios
+```
 
-- To set up ESLint for linting, run `npx expo lint`, or follow our guide on ["Using ESLint and Prettier"](https://docs.expo.dev/guides/using-eslint/)
-- If you'd like to set up unit testing, follow our guide on ["Unit Testing with Jest"](https://docs.expo.dev/develop/unit-testing/)
-- Learn more about the TypeScript setup in this template in our guide on ["Using TypeScript"](https://docs.expo.dev/guides/typescript/)
+Expo Go works for everything used in this milestone (`expo-sqlite`, `react-native-svg` are
+bundled). If a later milestone adds a native module that is not part of Expo Go, switch to a
+development build:
 
-## Learn more
+```bash
+npx expo run:android
+npx expo run:ios
+```
 
-To learn more about developing your project with Expo, look at the following resources:
+## Quality checks
 
-- [Expo documentation](https://docs.expo.dev/): Learn fundamentals, or go into advanced topics with our [guides](https://docs.expo.dev/guides).
-- [Learn Expo tutorial](https://docs.expo.dev/tutorial/introduction/): Follow a step-by-step tutorial where you'll create a project that runs on Android, iOS, and the web.
+```bash
+npx tsc --noEmit        # strict TypeScript
+npx expo lint           # ESLint
+npx prettier --check .  # formatting
+npx expo-doctor         # project / dependency health
+```
 
-## Join the community
+## Project layout
 
-Join our community of developers creating universal apps.
+```
+src/
+  app/                  Expo Router routes (file-based)
+    _layout.tsx         providers: theme, TanStack Query, SQLite
+    (tabs)/             the five bottom tabs
+  components/           reusable UI (ScreenContainer, StatCard, …)
+  constants/theme.ts    dark-first design tokens
+  data/                 integration points for future sources
+  db/                   SQLite open + migrations + settings persistence
+  fixtures/             sample data, clearly separated from production data
+  hooks/                theme resolution
+  store/                Zustand stores
+  types.ts              shared domain types
+```
 
-- [Expo on GitHub](https://github.com/expo/expo): View our open source platform and contribute.
-- [Discord community](https://chat.expo.dev): Chat with Expo users and ask questions.
+## Data & storage
+
+All data in this milestone is local:
+
+- **SQLite** (`codeclimb.db`) stores app settings through a `settings` key/value table.
+- **Fixtures** in `src/fixtures/` drive the initial screens. They are sample data only and
+  are labelled as such.
+- No backend, no third-party API and no platform credentials are used.
+
+## Roadmap seams
+
+- `src/data/contests.ts` — where the contest feed gets connected.
+- `src/fixtures/*` → replace the matching `queryFn` with a repository reading real data.
+- Platform account connections on the Profile screen are placeholders.

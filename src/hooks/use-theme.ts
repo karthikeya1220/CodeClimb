@@ -1,14 +1,23 @@
+import { useColorScheme } from 'react-native';
+
+import { Colors, type ThemeColors } from '@/constants/theme';
+import { useSettingsStore } from '@/store/settings';
+
 /**
- * Learn more about light and dark modes:
- * https://docs.expo.dev/guides/color-schemes/
+ * Resolves the active scheme from the persisted preference (falling back to the
+ * OS setting) with dark as the default before settings have hydrated.
  */
+export function useColorSchemePreference(): 'light' | 'dark' {
+  const preference = useSettingsStore((state) => state.settings.themePreference);
+  const system = useColorScheme();
 
-import { Colors } from '@/constants/theme';
-import { useColorScheme } from '@/hooks/use-color-scheme';
+  if (preference === 'system') {
+    return system === 'light' ? 'light' : 'dark';
+  }
+  return preference;
+}
 
-export function useTheme() {
-  const scheme = useColorScheme();
-  const theme = scheme === 'dark' ? 'dark' : 'light';
-
-  return Colors[theme];
+/** Colors for the active theme. Read-only, never mutated by components. */
+export function useTheme(): ThemeColors {
+  return Colors[useColorSchemePreference()];
 }

@@ -1,6 +1,9 @@
 /**
- * Below are the colors that are used in the app. The colors are defined in the light and dark mode.
- * There are many other ways to style your app. For example, [Nativewind](https://www.nativewind.dev/), [Tamagui](https://tamagui.dev/), [unistyles](https://unistyl.es/), etc.
+ * CodeClimb design tokens.
+ *
+ * The palette is dark-first: `Colors.dark` is the canonical set that every
+ * screen is designed against, and `Colors.light` mirrors it with the same keys
+ * so `useTheme()` can be swapped at runtime without touching component code.
  */
 
 import '@/global.css';
@@ -8,23 +11,50 @@ import '@/global.css';
 import { Platform } from 'react-native';
 
 export const Colors = {
-  light: {
-    text: '#000000',
-    background: '#ffffff',
-    backgroundElement: '#F0F0F3',
-    backgroundSelected: '#E0E1E6',
-    textSecondary: '#60646C',
-  },
   dark: {
-    text: '#ffffff',
-    background: '#000000',
-    backgroundElement: '#212225',
-    backgroundSelected: '#2E3135',
-    textSecondary: '#B0B4BA',
+    text: '#F5F7FA',
+    background: '#0A0C10',
+    backgroundElement: '#14171D',
+    backgroundSelected: '#1F242D',
+    border: '#252B35',
+    textSecondary: '#9AA4B2',
+    textMuted: '#6B7280',
+    accent: '#4F8CFF',
+    accentMuted: '#16233B',
+    success: '#31C48D',
+    warning: '#F5A524',
+    danger: '#F04438',
+    easy: '#31C48D',
+    medium: '#F5A524',
+    hard: '#F04438',
+    leetcode: '#FFA116',
+    codeforces: '#2AA3E0',
+    codechef: '#FF9F1C',
   },
-} as const;
+  light: {
+    text: '#0A0C10',
+    background: '#F6F7F9',
+    backgroundElement: '#FFFFFF',
+    backgroundSelected: '#ECEEF2',
+    border: '#E3E6EB',
+    textSecondary: '#5A6472',
+    textMuted: '#8A94A6',
+    accent: '#2563EB',
+    accentMuted: '#E6EDFF',
+    success: '#12A66A',
+    warning: '#B26A00',
+    danger: '#D92D20',
+    easy: '#12A66A',
+    medium: '#B26A00',
+    hard: '#D92D20',
+    leetcode: '#C77700',
+    codeforces: '#1173A8',
+    codechef: '#C26A00',
+  },
+};
 
-export type ThemeColor = keyof typeof Colors.light & keyof typeof Colors.dark;
+export type ThemeColors = typeof Colors.dark;
+export type ThemeColor = keyof typeof Colors.dark & keyof typeof Colors.light;
 
 export const Fonts = Platform.select({
   ios: {
@@ -61,5 +91,30 @@ export const Spacing = {
   six: 64,
 } as const;
 
+export const Radius = {
+  sm: 8,
+  md: 12,
+  lg: 16,
+  xl: 22,
+  pill: 999,
+} as const;
+
 export const BottomTabInset = Platform.select({ ios: 50, android: 80 }) ?? 0;
-export const MaxContentWidth = 800;
+export const MaxContentWidth = 720;
+
+/** Expands `#RRGGBB` to `rgba(...)` so tokens can be used as translucent tints. */
+export function withAlpha(hex: string, alpha: number): string {
+  const value = hex.replace('#', '');
+  const normalized =
+    value.length === 3
+      ? value
+          .split('')
+          .map((char) => char + char)
+          .join('')
+      : value;
+  const number = Number.parseInt(normalized, 16);
+  const red = (number >> 16) & 255;
+  const green = (number >> 8) & 255;
+  const blue = number & 255;
+  return `rgba(${red}, ${green}, ${blue}, ${alpha})`;
+}
