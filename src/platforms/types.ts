@@ -69,8 +69,11 @@ export interface CodeforcesSnapshot {
   /** Deduplicated list of unique accepted problems (most recently solved first). */
   solvedProblems: NormalizedSubmission[];
   stats: CodeforcesStats;
-  /** ISO-8601 timestamp when `user.info` confirmed this handle exists. */
-  verifiedAt: string;
+  /**
+   * ISO-8601 timestamp when `user.info` confirmed this handle exists.
+   * Handle existence is NOT proof of account ownership.
+   */
+  profileFetchedAt: string;
   /** ISO-8601 timestamp of the last fully successful sync. */
   lastSyncedAt: string;
 }

@@ -77,6 +77,13 @@ type CodeforcesState = {
 };
 
 export function createCodeforcesStore(deps: CodeforcesApiDeps = DEFAULT_DEPS) {
+  /**
+   * Monotonic token incremented whenever the active handle changes, disconnects,
+   * or the user signs out. Any in-flight sync whose token no longer matches is
+   * discarded so stale data can never overwrite newer state.
+   */
+  let syncEpoch = 0;
+
   return create<CodeforcesState>((set, get) => ({
     handleKey: null,
     snapshot: null,
@@ -98,8 +105,26 @@ export function createCodeforcesStore(deps: CodeforcesApiDeps = DEFAULT_DEPS) {
         return;
       }
 
+      const switchingHandle = get().handleKey !== null && get().handleKey !== handleKey;
+      if (switchingHandle) {
+        syncEpoch += 1;
+        set({
+          handleKey,
+          snapshot: null,
+          status: 'idle',
+          syncing: false,
+          fromCache: false,
+          error: null,
+          errorKind: null,
+        });
+      }
+      const epoch = syncEpoch;
+
       try {
         const cached = await loadCodeforcesSnapshot(db, userId, handleKey);
+        if (epoch !== syncEpoch) {
+          return;
+        }
         if (cached) {
           set({
             handleKey,
@@ -120,6 +145,9 @@ export function createCodeforcesStore(deps: CodeforcesApiDeps = DEFAULT_DEPS) {
           });
         }
       } catch {
+        if (epoch !== syncEpoch) {
+          return;
+        }
         // Non-fatal cache read failure; allow manual sync to recover.
         set({ handleKey, status: 'idle' });
       }
@@ -142,11 +170,27 @@ export function createCodeforcesStore(deps: CodeforcesApiDeps = DEFAULT_DEPS) {
       if (get().syncing) {
         return false;
       }
+      const epoch = ++syncEpoch;
       set({ syncing: true, error: null, errorKind: null });
 
       // Ensure any cached snapshot for this handle is visible immediately.
       if (get().handleKey !== handleKey) {
-        await get().hydrate(db, userId, handleKey);
+        try {
+          const cached = await loadCodeforcesSnapshot(db, userId, handleKey);
+          if (epoch !== syncEpoch) {
+            return false;
+          }
+          set({
+            handleKey,
+            snapshot: cached,
+            fromCache: cached !== null,
+          });
+        } catch {
+          if (epoch !== syncEpoch) {
+            return false;
+          }
+          set({ handleKey, snapshot: null, fromCache: false });
+        }
       }
 
       const hadCache = get().snapshot !== null && get().handleKey === handleKey;
@@ -158,20 +202,35 @@ export function createCodeforcesStore(deps: CodeforcesApiDeps = DEFAULT_DEPS) {
       });
 
       try {
-        // 1. Verify handle via official `user.info` (also retrieves canonical handle).
+        // 1. Confirm handle exists via official `user.info` (does NOT prove ownership).
         const rawUser = await deps.fetchUserInfo(trimmed);
+        if (epoch !== syncEpoch) {
+          return false;
+        }
         const canonicalHandle = rawUser.handle;
 
         // 2. Respect Codeforces rate limit (~1 request / 2 seconds).
         await sleep(deps.requestGapMs);
+        if (epoch !== syncEpoch) {
+          return false;
+        }
         const rawRatings = await deps.fetchUserRating(canonicalHandle);
+        if (epoch !== syncEpoch) {
+          return false;
+        }
 
         // 3. Fetch submission history (capped at statusCountLimit for mobile safety).
         await sleep(deps.requestGapMs);
+        if (epoch !== syncEpoch) {
+          return false;
+        }
         const rawSubmissions = await deps.fetchUserStatus(canonicalHandle, {
           from: 1,
           count: deps.statusCountLimit,
         });
+        if (epoch !== syncEpoch) {
+          return false;
+        }
 
         const snapshot = buildCodeforcesSnapshot({
           handleKey,
@@ -182,6 +241,9 @@ export function createCodeforcesStore(deps: CodeforcesApiDeps = DEFAULT_DEPS) {
         });
 
         await saveCodeforcesSnapshot(db, userId, snapshot);
+        if (epoch !== syncEpoch) {
+          return false;
+        }
 
         set({
           handleKey,
@@ -194,6 +256,9 @@ export function createCodeforcesStore(deps: CodeforcesApiDeps = DEFAULT_DEPS) {
         });
         return true;
       } catch (cause) {
+        if (epoch !== syncEpoch) {
+          return false;
+        }
         const message =
           cause instanceof Error ? cause.message : 'Could not sync Codeforces data right now.';
         const kind: CodeforcesErrorKind =
@@ -212,6 +277,7 @@ export function createCodeforcesStore(deps: CodeforcesApiDeps = DEFAULT_DEPS) {
     },
 
     reset: () => {
+      syncEpoch += 1;
       set({
         handleKey: null,
         snapshot: null,

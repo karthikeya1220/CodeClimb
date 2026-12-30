@@ -110,4 +110,39 @@ describe('codeforces store', () => {
     expect(r2).toBe(false);
     expect(fetchUserInfo).toHaveBeenCalledTimes(1);
   });
+
+  it('records profileFetchedAt and never marks ownership verified from user.info', async () => {
+    const db = createFakeDb();
+    const store = createCodeforcesStore(makeDeps());
+
+    expect(await store.getState().sync(db, 'user-1', 'tourist')).toBe(true);
+    const snapshot = store.getState().snapshot;
+    expect(snapshot?.profileFetchedAt).toBeTruthy();
+    expect('verifiedAt' in (snapshot ?? {})).toBe(false);
+  });
+
+  it('discards an older in-flight sync after disconnect/sign-out reset()', async () => {
+    const db = createFakeDb();
+    let release!: () => void;
+    const gate = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    const fetchUserInfo = jest.fn(async () => {
+      await gate;
+      return { handle: 'OldHandle', rating: 1500 };
+    });
+    const store = createCodeforcesStore(makeDeps({ fetchUserInfo }));
+
+    const inflight = store.getState().sync(db, 'user-1', 'oldhandle');
+    // User disconnects or signs out before the API response returns.
+    store.getState().reset();
+    release();
+
+    const ok = await inflight;
+    expect(ok).toBe(false);
+    expect(store.getState().snapshot).toBeNull();
+    expect(store.getState().handleKey).toBeNull();
+    expect(store.getState().syncing).toBe(false);
+    expect(db._rows.codeforces.size).toBe(0);
+  });
 });

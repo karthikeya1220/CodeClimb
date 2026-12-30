@@ -28,8 +28,8 @@ function formatSyncTime(iso: string): string {
  * Reusable live Codeforces card used on Home and Profile.
  *
  * Clearly distinguishes:
- * - Handle verified via official Codeforces `user.info` (cached locally),
- * - Supabase `platform_accounts.verification_status` (still server-guarded),
+ * - Handle found via official Codeforces `user.info` (existence only),
+ * - Ownership status (`unverified` until a server-side challenge is proven),
  * - Unique solved problems vs. accepted/total submissions,
  * - Partial history when submission fetch hits the page limit.
  */
@@ -68,8 +68,7 @@ export function CodeforcesCard({ compact = false }: { compact?: boolean }) {
           </Pressable>
         </View>
         <ThemedText variant="small" themeColor="textSecondary">
-          Link your Codeforces handle to verify your profile and sync live ratings and solved
-          problems.
+          Link your Codeforces handle to fetch your public profile, ratings, and solved problems.
         </ThemedText>
       </View>
     );
@@ -119,7 +118,7 @@ export function CodeforcesCard({ compact = false }: { compact?: boolean }) {
         <View style={styles.loadingRow}>
           <ActivityIndicator size="small" color={theme.accent} />
           <ThemedText variant="small" themeColor="textSecondary">
-            Verifying handle & syncing from Codeforces…
+            Fetching profile & syncing from Codeforces…
           </ThemedText>
         </View>
       ) : null}
@@ -144,11 +143,21 @@ export function CodeforcesCard({ compact = false }: { compact?: boolean }) {
             <View
               style={[
                 styles.pill,
-                { backgroundColor: withAlpha(theme.success, 0.15), borderColor: theme.success },
+                { backgroundColor: withAlpha(theme.accent, 0.14), borderColor: theme.accent },
               ]}
             >
-              <ThemedText variant="smallBold" style={{ color: theme.success }}>
-                API Verified
+              <ThemedText variant="smallBold" style={{ color: theme.accent }}>
+                Handle found
+              </ThemedText>
+            </View>
+            <View
+              style={[
+                styles.pill,
+                { backgroundColor: withAlpha(theme.textMuted, 0.12), borderColor: theme.border },
+              ]}
+            >
+              <ThemedText variant="smallBold" themeColor="textMuted">
+                Ownership unverified
               </ThemedText>
             </View>
             {fromCache ? (
@@ -199,8 +208,8 @@ export function CodeforcesCard({ compact = false }: { compact?: boolean }) {
         </>
       ) : status !== 'loading' ? (
         <ThemedText variant="small" themeColor="textSecondary">
-          Tap Sync to verify this handle with the official Codeforces API and load your rating and
-          submissions.
+          Tap Sync to look up this handle on the official Codeforces API and load your public rating
+          and submissions.
         </ThemedText>
       ) : null}
     </View>

@@ -168,7 +168,7 @@ export function buildCodeforcesSnapshot(params: {
     submissions,
     solvedProblems,
     stats,
-    verifiedAt: nowIso,
+    profileFetchedAt: nowIso,
     lastSyncedAt: nowIso,
   };
 }
