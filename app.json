@@ -8,9 +8,11 @@
     "scheme": "codeclimb",
     "userInterfaceStyle": "automatic",
     "ios": {
+      "bundleIdentifier": "com.codeclimb.app",
       "icon": "./assets/expo.icon"
     },
     "android": {
+      "package": "com.codeclimb.app",
       "adaptiveIcon": {
         "backgroundColor": "#E6F4FE",
         "foregroundImage": "./assets/images/android-icon-foreground.png",
