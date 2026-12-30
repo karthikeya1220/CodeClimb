@@ -5,6 +5,7 @@ import { useState } from 'react';
 import { Pressable, StyleSheet, View } from 'react-native';
 
 import { FormField, PrimaryButton } from '@/components/form-fields';
+import { Metric } from '@/components/metric';
 import { PlatformBadge } from '@/components/platform-badge';
 import { ThemedText } from '@/components/themed-text';
 import { Radius, Spacing, withAlpha } from '@/constants/theme';
@@ -113,7 +114,7 @@ export function CodeChefCard({ compact = false }: { compact?: boolean }) {
     <View style={cardStyle}>
       <View style={styles.header}>
         <View style={styles.titleRow}>
-          <PlatformBadge platform="codechef" size="sm" />
+          <PlatformBadge platform="codechef" size="md" />
           <ThemedText variant="code" themeColor="textMuted" numberOfLines={1}>
             @{ccAccount.username}
           </ThemedText>
@@ -263,25 +264,11 @@ export function CodeChefCard({ compact = false }: { compact?: boolean }) {
   );
 }
 
-function Metric({ label, value, hint }: { label: string; value: string; hint: string }) {
-  return (
-    <View style={styles.metric}>
-      <ThemedText variant="label" themeColor="textMuted">
-        {label}
-      </ThemedText>
-      <ThemedText variant="metric">{value}</ThemedText>
-      <ThemedText variant="small" themeColor="textSecondary" numberOfLines={1}>
-        {hint}
-      </ThemedText>
-    </View>
-  );
-}
-
 const styles = StyleSheet.create({
   card: {
     borderWidth: StyleSheet.hairlineWidth,
     borderRadius: Radius.lg,
-    padding: 14,
+    padding: 16,
     gap: 12,
   },
   header: {
@@ -297,16 +284,18 @@ const styles = StyleSheet.create({
     flexShrink: 1,
   },
   actionTextBtn: {
-    paddingVertical: 2,
-    paddingHorizontal: 6,
+    paddingVertical: 4,
+    paddingHorizontal: 10,
+    borderRadius: Radius.pill,
+    backgroundColor: 'transparent',
   },
   syncBtn: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 5,
-    borderRadius: Radius.xs,
-    paddingVertical: 5,
-    paddingHorizontal: 10,
+    borderRadius: Radius.pill,
+    paddingVertical: 6,
+    paddingHorizontal: 12,
   },
   notice: {
     borderLeftWidth: 2,
@@ -317,10 +306,6 @@ const styles = StyleSheet.create({
   statsGrid: {
     flexDirection: 'row',
     gap: 12,
-  },
-  metric: {
-    flex: 1,
-    gap: 2,
   },
   footer: {
     flexDirection: 'row',

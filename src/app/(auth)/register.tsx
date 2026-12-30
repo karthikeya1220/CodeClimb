@@ -1,12 +1,13 @@
 import { Link, router } from 'expo-router';
+import { Mail, TriangleAlert } from 'lucide-react-native';
 import { useState } from 'react';
 import { KeyboardAvoidingView, Platform, StyleSheet, View } from 'react-native';
 
 import { FormField, PrimaryButton } from '@/components/form-fields';
 import { ScreenContainer } from '@/components/screen-container';
+import { Notice } from '@/components/states';
 import { ThemedText } from '@/components/themed-text';
 import { Spacing } from '@/constants/theme';
-import { useTheme } from '@/hooks/use-theme';
 import { isSupabaseConfigured } from '@/lib/supabase';
 import {
   validateEmail,
@@ -21,7 +22,6 @@ export default function RegisterScreen() {
   const busy = useAuthStore((state) => state.busy);
   const storeError = useAuthStore((state) => state.error);
   const clearError = useAuthStore((state) => state.clearError);
-  const theme = useTheme();
 
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
@@ -61,19 +61,18 @@ export default function RegisterScreen() {
 
   if (!configured) {
     return (
-      <ScreenContainer title="Create account" subtitle="CodeClimb">
-        <View
-          style={[
-            styles.notice,
-            { backgroundColor: theme.backgroundElement, borderColor: theme.border },
-          ]}
-        >
+      <ScreenContainer
+        eyebrow="CodeClimb"
+        title="Create account"
+        subtitle="Start your climb in minutes"
+      >
+        <Notice tone="warning" icon={TriangleAlert}>
           <ThemedText variant="heading">Server not configured</ThemedText>
           <ThemedText variant="small" themeColor="textSecondary">
             Set EXPO_PUBLIC_SUPABASE_URL and EXPO_PUBLIC_SUPABASE_ANON_KEY in your .env file (see
             .env.example), then restart the dev server.
           </ThemedText>
-        </View>
+        </Notice>
         <PrimaryButton label="Back" variant="ghost" onPress={() => router.back()} />
       </ScreenContainer>
     );
@@ -81,13 +80,8 @@ export default function RegisterScreen() {
 
   if (confirmationSent) {
     return (
-      <ScreenContainer title="Check your email" subtitle="One more step">
-        <View
-          style={[
-            styles.notice,
-            { backgroundColor: theme.backgroundElement, borderColor: theme.border },
-          ]}
-        >
+      <ScreenContainer eyebrow="CodeClimb" title="Check your email" subtitle="One more step">
+        <Notice tone="info" icon={Mail}>
           <ThemedText variant="default">
             We sent a confirmation link to{' '}
             <ThemedText variant="smallBold" themeColor="accent">
@@ -98,14 +92,18 @@ export default function RegisterScreen() {
           <ThemedText variant="small" themeColor="textSecondary">
             Confirm your address, then sign in. You can close this screen.
           </ThemedText>
-        </View>
+        </Notice>
         <PrimaryButton label="Go to sign in" onPress={() => router.replace('/login')} />
       </ScreenContainer>
     );
   }
 
   return (
-    <ScreenContainer title="Create account" subtitle="Start your climb in minutes">
+    <ScreenContainer
+      eyebrow="CodeClimb"
+      title="Create account"
+      subtitle="Start your climb in minutes"
+    >
       <KeyboardAvoidingView
         style={styles.form}
         behavior={Platform.OS === 'ios' ? 'padding' : undefined}
@@ -176,7 +174,12 @@ export default function RegisterScreen() {
             Already have an account?
           </ThemedText>
           <Link href="/login" asChild>
-            <ThemedText variant="smallBold" themeColor="accent" accessibilityRole="link">
+            <ThemedText
+              variant="smallBold"
+              themeColor="accent"
+              accessibilityRole="link"
+              accessibilityLabel="Sign in"
+            >
               Sign in
             </ThemedText>
           </Link>
@@ -197,11 +200,5 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     gap: Spacing.two,
     paddingTop: Spacing.two,
-  },
-  notice: {
-    gap: Spacing.two,
-    padding: Spacing.three,
-    borderRadius: 12,
-    borderWidth: StyleSheet.hairlineWidth,
   },
 });

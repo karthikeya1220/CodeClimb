@@ -6,13 +6,16 @@ import { Pressable, StyleSheet, View } from 'react-native';
 
 import { computeSkillAnalytics, type SkillEstimate } from '@/analytics/engine';
 import { loadProgressSnapshots, type ProgressSnapshotRecord } from '@/analytics/snapshots';
+import { ListRow } from '@/components/list-row';
+import { Metric, MetricRow } from '@/components/metric';
 import { PlatformBadge } from '@/components/platform-badge';
 import { ProgressBar } from '@/components/progress-bar';
 import { ScreenContainer } from '@/components/screen-container';
 import { SectionHeader } from '@/components/section-header';
-import { EmptyState } from '@/components/states';
+import { Card } from '@/components/surface';
+import { EmptyState, LoadingState, Notice } from '@/components/states';
 import { ThemedText } from '@/components/themed-text';
-import { Radius, Spacing, withAlpha } from '@/constants/theme';
+import { Hairline, Radius, Spacing, withAlpha } from '@/constants/theme';
 import { useTheme } from '@/hooks/use-theme';
 import { useAuthStore } from '@/store/auth';
 import { useCodeChefStore } from '@/store/codechef';
@@ -40,7 +43,8 @@ export default function AnalyticsScreen() {
   const ccSnapshot = useCodeChefStore((state) => state.snapshot);
 
   const [nowMs] = useState(() => Date.now());
-  const [snapshots, setSnapshots] = useState<ProgressSnapshotRecord[]>([]);
+  // `null` until the first local read resolves — drives the loading state.
+  const [snapshots, setSnapshots] = useState<ProgressSnapshotRecord[] | null>(null);
 
   useEffect(() => {
     if (!authUser) {
@@ -55,7 +59,8 @@ export default function AnalyticsScreen() {
     };
   }, [db, authUser, cfSnapshot?.lastSyncedAt, lcSnapshot?.lastSyncedAt, ccSnapshot?.lastUpdatedAt]);
 
-  const visibleSnapshots = authUser ? snapshots : [];
+  const snapshotsLoading = authUser !== null && snapshots === null;
+  const visibleSnapshots = authUser ? (snapshots ?? []) : [];
 
   const analytics = useMemo(
     () =>
@@ -68,13 +73,10 @@ export default function AnalyticsScreen() {
     [cfSnapshot, lcSnapshot, ccSnapshot, nowMs],
   );
 
+  const activity = analytics.activity;
   const hasAnyPlatformData = cfSnapshot !== null || lcSnapshot !== null || ccSnapshot !== null;
-  const maxDaily = Math.max(
-    1,
-    ...analytics.activity.dailySeries.map((point) => point.uniqueSolved),
-  );
-
-  const card = { backgroundColor: theme.backgroundElement, borderColor: theme.border };
+  const maxDaily = Math.max(1, ...activity.dailySeries.map((point) => point.uniqueSolved));
+  const peakSolved = Math.max(0, ...activity.dailySeries.map((point) => point.uniqueSolved));
 
   const toneColor = (tone: 'good' | 'accent' | 'warn' | 'bad' | 'muted') => {
     if (tone === 'good') return theme.success;
@@ -84,10 +86,29 @@ export default function AnalyticsScreen() {
     return theme.textMuted;
   };
 
+  const overviewRows = [
+    {
+      platform: 'codeforces',
+      value: cfSnapshot ? `${cfSnapshot.stats.uniqueSolvedCount} solved` : '—',
+      caption: cfSnapshot ? `Rating ${cfSnapshot.stats.currentRating ?? 'Unrated'}` : 'Not synced',
+    },
+    {
+      platform: 'leetcode',
+      value: lcSnapshot ? `${lcSnapshot.solved.total} solved` : '—',
+      caption: lcSnapshot ? `Rating ${lcSnapshot.contest.rating ?? 'Unrated'}` : 'Not synced',
+    },
+    {
+      platform: 'codechef',
+      value: ccSnapshot ? `${ccSnapshot.totalSolved ?? '—'} solved` : '—',
+      caption: ccSnapshot ? `${ccSnapshot.rating ?? '—'} (manual)` : 'No manual stats',
+    },
+  ] as const;
+
   return (
     <ScreenContainer
+      eyebrow="Insights"
       title="Analytics"
-      subtitle="Estimates from local cache"
+      subtitle="Estimates computed from your local cache"
       trailing={
         <Pressable
           onPress={() => router.back()}
@@ -119,32 +140,51 @@ export default function AnalyticsScreen() {
               title="Overview"
               subtitle="Platform ratings and solved counts stay separate"
             />
-            <View style={[styles.card, card]}>
-              <View style={styles.summaryRow}>
-                <PlatformBadge platform="codeforces" size="sm" />
-                <ThemedText variant="smallBold">
-                  {cfSnapshot
-                    ? `${cfSnapshot.stats.uniqueSolvedCount} solved · ${cfSnapshot.stats.currentRating ?? 'Unrated'}`
-                    : 'Not synced'}
-                </ThemedText>
-              </View>
-              <View style={[styles.summaryRow, styles.divider, { borderTopColor: theme.border }]}>
-                <PlatformBadge platform="leetcode" size="sm" />
-                <ThemedText variant="smallBold">
-                  {lcSnapshot
-                    ? `${lcSnapshot.solved.total} solved · ${lcSnapshot.contest.rating ?? 'Unrated'}`
-                    : 'Not synced'}
-                </ThemedText>
-              </View>
-              <View style={[styles.summaryRow, styles.divider, { borderTopColor: theme.border }]}>
-                <PlatformBadge platform="codechef" size="sm" />
-                <ThemedText variant="smallBold">
-                  {ccSnapshot
-                    ? `${ccSnapshot.totalSolved ?? '—'} solved · ${ccSnapshot.rating ?? '—'} (manual)`
-                    : 'No manual stats'}
-                </ThemedText>
-              </View>
-            </View>
+            <Card padded={false}>
+              {overviewRows.map((row, index) => (
+                <ListRow
+                  key={row.platform}
+                  divider={index > 0}
+                  leading={<PlatformBadge platform={row.platform} size="sm" />}
+                  title={
+                    <ThemedText variant="subtitle" numberOfLines={1}>
+                      {row.value}
+                    </ThemedText>
+                  }
+                  subtitle={
+                    <ThemedText variant="small" themeColor="textMuted" numberOfLines={1}>
+                      {row.caption}
+                    </ThemedText>
+                  }
+                />
+              ))}
+            </Card>
+
+            <Card>
+              <MetricRow>
+                <Metric
+                  label="7-day solved"
+                  value={
+                    activity.hasSubmissionData ? String(activity.weeklyUniqueSolved ?? 0) : '—'
+                  }
+                  hint={activity.hasSubmissionData ? 'unique solved' : 'No feed yet'}
+                />
+                <Metric
+                  label="Active / 14d"
+                  value={activity.hasSubmissionData ? String(activity.activeDaysLast14 ?? 0) : '—'}
+                  hint={activity.hasSubmissionData ? 'days with a solve' : 'Sync to track'}
+                />
+                <Metric
+                  label="Streak"
+                  value={activity.hasSubmissionData ? `${activity.currentStreakDays ?? 0}d` : '—'}
+                  hint={
+                    activity.hasSubmissionData
+                      ? `Best ${activity.longestStreakDays ?? 0}d`
+                      : 'Sync to track'
+                  }
+                />
+              </MetricRow>
+            </Card>
           </View>
 
           {/* Activity */}
@@ -152,61 +192,73 @@ export default function AnalyticsScreen() {
             <SectionHeader
               title="Activity (last 14 days)"
               subtitle={
-                analytics.activity.hasSubmissionData
+                activity.hasSubmissionData
                   ? 'Unique accepted problems per local day'
                   : 'Sync Codeforces or LeetCode for activity history'
               }
             />
-            {analytics.activity.hasSubmissionData ? (
-              <View style={[styles.card, card]}>
-                <View style={styles.metricsRow}>
-                  <MiniMetric
-                    label="7-day solved"
-                    value={String(analytics.activity.weeklyUniqueSolved ?? 0)}
-                  />
-                  <MiniMetric
-                    label="Active / 14d"
-                    value={String(analytics.activity.activeDaysLast14 ?? 0)}
-                  />
-                  <MiniMetric
-                    label="Streak"
-                    value={`${analytics.activity.currentStreakDays ?? 0}d`}
-                    hint={`Best ${analytics.activity.longestStreakDays ?? 0}d`}
-                  />
-                </View>
-
-                <View style={styles.barChart}>
-                  {analytics.activity.dailySeries.map((point) => {
-                    const heightPct = Math.round((point.uniqueSolved / maxDaily) * 100);
-                    return (
-                      <View key={point.dateKey} style={styles.barCol}>
-                        <View
-                          style={[styles.barTrack, { backgroundColor: theme.backgroundSelected }]}
-                        >
+            {activity.hasSubmissionData ? (
+              <Card>
+                <View style={styles.chart}>
+                  <View style={styles.barRow}>
+                    {activity.dailySeries.map((point) => {
+                      const heightPct = Math.round((point.uniqueSolved / maxDaily) * 100);
+                      return (
+                        <View key={point.dateKey} style={styles.barCol}>
                           <View
-                            style={[
-                              styles.barFill,
-                              {
-                                height: `${point.uniqueSolved > 0 ? Math.max(12, heightPct) : 0}%`,
-                                backgroundColor: theme.accent,
-                              },
-                            ]}
-                          />
+                            style={[styles.barTrack, { backgroundColor: theme.backgroundSelected }]}
+                          >
+                            <View
+                              style={[
+                                styles.barFill,
+                                {
+                                  height:
+                                    point.uniqueSolved > 0 ? `${Math.max(12, heightPct)}%` : 0,
+                                  backgroundColor: theme.accent,
+                                },
+                              ]}
+                            />
+                          </View>
                         </View>
-                        <ThemedText variant="small" themeColor="textMuted">
-                          {point.label}
-                        </ThemedText>
-                      </View>
-                    );
-                  })}
+                      );
+                    })}
+                  </View>
+
+                  <View style={[styles.baseline, { backgroundColor: theme.border }]} />
+
+                  <View style={styles.labelRow}>
+                    {activity.dailySeries.map((point) => (
+                      <ThemedText
+                        key={point.dateKey}
+                        variant="label"
+                        themeColor="textMuted"
+                        style={styles.barLabel}
+                      >
+                        {point.label}
+                      </ThemedText>
+                    ))}
+                  </View>
+
+                  <View style={styles.chartLegend}>
+                    <View style={styles.rowTitle}>
+                      <View style={[styles.legendSwatch, { backgroundColor: theme.accent }]} />
+                      <ThemedText variant="small" themeColor="textMuted">
+                        Unique solved per local day
+                      </ThemedText>
+                    </View>
+                    <ThemedText variant="small" themeColor="textMuted">
+                      {peakSolved > 0 ? `Peak ${peakSolved}` : 'No solves yet'}
+                    </ThemedText>
+                  </View>
                 </View>
-              </View>
+              </Card>
             ) : (
-              <View style={[styles.card, card]}>
+              <Card>
                 <ThemedText variant="small" themeColor="textSecondary">
-                  No submission timestamps available yet.
+                  No submission timestamps available yet, so no activity history can be shown.
+                  Syncing Codeforces or LeetCode unlocks this chart.
                 </ThemedText>
-              </View>
+              </Card>
             )}
           </View>
 
@@ -217,48 +269,54 @@ export default function AnalyticsScreen() {
               subtitle="Estimates require ≥3 attempted problems per tag"
             />
             {analytics.topics.length === 0 ? (
-              <View style={[styles.card, card]}>
+              <Card>
                 <ThemedText variant="small" themeColor="textSecondary">
                   No Codeforces topic tags available. LeetCode public GraphQL and manual CodeChef
                   stats do not expose topic tags.
                 </ThemedText>
-              </View>
+              </Card>
             ) : (
-              <View style={[styles.card, card]}>
+              <Card padded={false}>
                 {analytics.topics.slice(0, 12).map((row, index) => {
                   const meta = ESTIMATE_META[row.classification];
                   const color = toneColor(meta.tone);
                   return (
-                    <View
+                    <ListRow
                       key={row.topic}
-                      style={[
-                        styles.topicRow,
-                        index > 0 && [styles.divider, { borderTopColor: theme.border }],
-                      ]}
-                    >
-                      <View style={styles.topicHeader}>
-                        <ThemedText variant="smallBold">{row.topic}</ThemedText>
-                        <View
-                          style={[
-                            styles.pill,
-                            { backgroundColor: withAlpha(color, 0.14), borderColor: color },
-                          ]}
-                        >
-                          <ThemedText variant="smallBold" style={{ color }}>
-                            {meta.label}
+                      divider={index > 0}
+                      title={
+                        <View style={styles.rowTitle}>
+                          <ThemedText variant="heading" numberOfLines={1}>
+                            {row.topic}
+                          </ThemedText>
+                          <View style={[styles.pill, { backgroundColor: withAlpha(color, 0.12) }]}>
+                            <ThemedText variant="label" style={{ color }} numberOfLines={1}>
+                              {meta.label}
+                            </ThemedText>
+                          </View>
+                        </View>
+                      }
+                      subtitle={
+                        <ThemedText variant="small" themeColor="textSecondary">
+                          {row.acceptanceRate !== null
+                            ? `${Math.round(row.acceptanceRate * 100)}% submission AC`
+                            : 'No decisive submissions'}
+                        </ThemedText>
+                      }
+                      trailing={
+                        <View style={styles.rowTrailing}>
+                          <ThemedText variant="smallBold" numberOfLines={1}>
+                            {row.acceptedProblems}/{row.attemptedProblems}
+                          </ThemedText>
+                          <ThemedText variant="small" themeColor="textMuted" numberOfLines={1}>
+                            solved
                           </ThemedText>
                         </View>
-                      </View>
-                      <ThemedText variant="small" themeColor="textMuted">
-                        {row.acceptedProblems} / {row.attemptedProblems} problems solved ·{' '}
-                        {row.acceptanceRate !== null
-                          ? `${Math.round(row.acceptanceRate * 100)}% submission AC`
-                          : 'No decisive submissions'}
-                      </ThemedText>
-                    </View>
+                      }
+                    />
                   );
                 })}
-              </View>
+              </Card>
             )}
           </View>
 
@@ -266,7 +324,7 @@ export default function AnalyticsScreen() {
           <View style={styles.section}>
             <SectionHeader title="Difficulty progression" subtitle="Separate scales per platform" />
             {analytics.cfDifficultyBands.length > 0 ? (
-              <View style={[styles.card, card]}>
+              <Card style={styles.cardStack}>
                 <PlatformBadge platform="codeforces" size="sm" />
                 {analytics.cfDifficultyBands.map((band) => (
                   <ProgressBar
@@ -278,34 +336,37 @@ export default function AnalyticsScreen() {
                     label={`${band.label}: ${band.acceptedProblems}/${band.attemptedProblems} solved`}
                   />
                 ))}
-              </View>
+              </Card>
             ) : null}
 
             {analytics.lcDifficulty ? (
-              <View style={[styles.card, card]}>
+              <Card style={styles.cardStack}>
                 <PlatformBadge platform="leetcode" size="sm" />
                 <ProgressBar
                   value={analytics.lcDifficulty.easy}
                   max={Math.max(analytics.lcDifficulty.total, 1)}
-                  color={theme.success}
+                  color={theme.easy}
                   height={6}
-                  label={`Easy: ${analytics.lcDifficulty.easy}`}
+                  label="Easy"
+                  trailingLabel={String(analytics.lcDifficulty.easy)}
                 />
                 <ProgressBar
                   value={analytics.lcDifficulty.medium}
                   max={Math.max(analytics.lcDifficulty.total, 1)}
-                  color={theme.warning}
+                  color={theme.medium}
                   height={6}
-                  label={`Medium: ${analytics.lcDifficulty.medium}`}
+                  label="Medium"
+                  trailingLabel={String(analytics.lcDifficulty.medium)}
                 />
                 <ProgressBar
                   value={analytics.lcDifficulty.hard}
                   max={Math.max(analytics.lcDifficulty.total, 1)}
-                  color={theme.danger}
+                  color={theme.hard}
                   height={6}
-                  label={`Hard: ${analytics.lcDifficulty.hard}`}
+                  label="Hard"
+                  trailingLabel={String(analytics.lcDifficulty.hard)}
                 />
-              </View>
+              </Card>
             ) : null}
           </View>
 
@@ -314,39 +375,56 @@ export default function AnalyticsScreen() {
             <SectionHeader
               title="Historical snapshots"
               subtitle="Recorded locally after successful syncs (1/day/platform)"
+              trailing={
+                snapshotsLoading ? undefined : (
+                  <ThemedText variant="smallBold" themeColor="textMuted">
+                    {visibleSnapshots.length}
+                  </ThemedText>
+                )
+              }
             />
-            <View style={[styles.card, card]}>
-              {visibleSnapshots.length <= 1 ? (
+            {snapshotsLoading ? (
+              <LoadingState label="Loading snapshots…" />
+            ) : visibleSnapshots.length <= 1 ? (
+              <Card>
                 <ThemedText variant="small" themeColor="textSecondary">
                   Historical trends begin from the date tracking started. Keep syncing daily to
                   build your local timeline ({visibleSnapshots.length} snapshot
                   {visibleSnapshots.length === 1 ? '' : 's'} recorded so far).
                 </ThemedText>
-              ) : (
-                visibleSnapshots.slice(-6).map((snap, index) => (
-                  <View
+              </Card>
+            ) : (
+              <Card padded={false}>
+                {visibleSnapshots.slice(-6).map((snap, index) => (
+                  <ListRow
                     key={`${snap.platform}-${snap.snapshotDate}`}
-                    style={[
-                      styles.summaryRow,
-                      index > 0 && [styles.divider, { borderTopColor: theme.border }],
-                    ]}
-                  >
-                    <ThemedText variant="small" themeColor="textMuted">
-                      {snap.snapshotDate} · {snap.platform}
-                    </ThemedText>
-                    <ThemedText variant="smallBold">
-                      {snap.payload.totalSolved ?? '—'} solved · {snap.payload.rating ?? '—'}
-                    </ThemedText>
-                  </View>
-                ))
-              )}
-            </View>
+                    divider={index > 0}
+                    title={
+                      <ThemedText variant="smallBold" numberOfLines={1}>
+                        {snap.snapshotDate}
+                      </ThemedText>
+                    }
+                    subtitle={<PlatformBadge platform={snap.platform} size="sm" />}
+                    trailing={
+                      <View style={styles.rowTrailing}>
+                        <ThemedText variant="smallBold" numberOfLines={1}>
+                          {snap.payload.totalSolved ?? '—'} solved
+                        </ThemedText>
+                        <ThemedText variant="small" themeColor="textMuted" numberOfLines={1}>
+                          Rating {snap.payload.rating ?? '—'}
+                        </ThemedText>
+                      </View>
+                    }
+                  />
+                ))}
+              </Card>
+            )}
           </View>
 
           {/* Data limitations */}
           {analytics.limitations.length > 0 ? (
-            <View style={[styles.card, card]}>
-              <ThemedText variant="label" themeColor="textMuted">
+            <Notice tone="info">
+              <ThemedText variant="label" themeColor="textSecondary">
                 Data coverage notes
               </ThemedText>
               {analytics.limitations.map((note) => (
@@ -354,27 +432,11 @@ export default function AnalyticsScreen() {
                   • {note}
                 </ThemedText>
               ))}
-            </View>
+            </Notice>
           ) : null}
         </>
       )}
     </ScreenContainer>
-  );
-}
-
-function MiniMetric({ label, value, hint }: { label: string; value: string; hint?: string }) {
-  return (
-    <View style={styles.miniMetric}>
-      <ThemedText variant="label" themeColor="textMuted">
-        {label}
-      </ThemedText>
-      <ThemedText variant="subtitle">{value}</ThemedText>
-      {hint ? (
-        <ThemedText variant="small" themeColor="textSecondary">
-          {hint}
-        </ThemedText>
-      ) : null}
-    </View>
   );
 }
 
@@ -383,76 +445,81 @@ const styles = StyleSheet.create({
     width: 34,
     height: 34,
     borderRadius: Radius.xs,
-    borderWidth: StyleSheet.hairlineWidth,
+    borderWidth: Hairline,
     alignItems: 'center',
     justifyContent: 'center',
   },
   section: {
-    gap: 10,
+    gap: Spacing.stack,
   },
-  card: {
-    borderWidth: StyleSheet.hairlineWidth,
-    borderRadius: Radius.lg,
-    padding: 14,
-    gap: 10,
+  cardStack: {
+    gap: Spacing.stack,
   },
-  summaryRow: {
+  rowTitle: {
     flexDirection: 'row',
     alignItems: 'center',
-    justifyContent: 'space-between',
+    gap: Spacing.two,
+    flexShrink: 1,
+  },
+  rowTrailing: {
+    alignItems: 'flex-end',
+    gap: 1,
+  },
+  chart: {
     gap: Spacing.two,
   },
-  divider: {
-    borderTopWidth: StyleSheet.hairlineWidth,
-    paddingTop: Spacing.two,
-  },
-  metricsRow: {
-    flexDirection: 'row',
-    gap: Spacing.two,
-  },
-  miniMetric: {
-    flex: 1,
-    gap: 2,
-  },
-  barChart: {
+  barRow: {
     flexDirection: 'row',
     alignItems: 'flex-end',
-    justifyContent: 'space-between',
-    height: 84,
     gap: 4,
-    paddingTop: Spacing.two,
+    height: 88,
   },
   barCol: {
     flex: 1,
-    alignItems: 'center',
-    gap: 4,
     height: '100%',
+    alignItems: 'center',
+    justifyContent: 'flex-end',
   },
   barTrack: {
-    flex: 1,
     width: '100%',
-    borderRadius: 4,
+    flex: 1,
+    borderRadius: Radius.xs,
     justifyContent: 'flex-end',
     overflow: 'hidden',
   },
   barFill: {
     width: '100%',
-    borderRadius: 4,
+    borderRadius: Radius.xs,
   },
-  topicRow: {
+  baseline: {
+    height: Hairline,
+    width: '100%',
+  },
+  labelRow: {
+    flexDirection: 'row',
     gap: 4,
   },
-  topicHeader: {
+  barLabel: {
+    flex: 1,
+    textAlign: 'center',
+  },
+  chartLegend: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
     gap: Spacing.two,
+    marginTop: Spacing.half,
+  },
+  legendSwatch: {
+    width: 8,
+    height: 8,
+    borderRadius: 4,
   },
   pill: {
-    borderWidth: StyleSheet.hairlineWidth,
     borderRadius: Radius.pill,
     paddingVertical: 2,
     paddingHorizontal: Spacing.two,
+    flexShrink: 0,
   },
   pressed: {
     opacity: 0.7,

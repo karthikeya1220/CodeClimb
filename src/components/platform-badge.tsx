@@ -2,7 +2,7 @@ import { StyleSheet, View } from 'react-native';
 
 import { ThemedText } from './themed-text';
 
-import { Spacing } from '@/constants/theme';
+import { Colors, Spacing } from '@/constants/theme';
 import { useTheme } from '@/hooks/use-theme';
 import type { PlatformId } from '@/types';
 
@@ -15,15 +15,17 @@ const LABELS: Record<PlatformId, string> = {
 type PlatformBadgeProps = {
   platform: PlatformId;
   size?: 'sm' | 'md';
+  /** Renders on the inverted dark surface with lightened type. */
+  onDark?: boolean;
 };
 
 /**
  * Quiet developer-grade platform indicator: 6px colored dot + neutral label.
  * Avoids heavy bordered pill soup so cards and list rows stay calm and scannable.
  */
-export function PlatformBadge({ platform, size = 'md' }: PlatformBadgeProps) {
+export function PlatformBadge({ platform, size = 'md', onDark = false }: PlatformBadgeProps) {
   const theme = useTheme();
-  const color = theme[platform];
+  const color = onDark ? Colors.dark[platform] : theme[platform];
 
   return (
     <View style={styles.badge}>
@@ -36,6 +38,7 @@ export function PlatformBadge({ platform, size = 'md' }: PlatformBadgeProps) {
       />
       <ThemedText
         variant={size === 'sm' ? 'smallBold' : 'heading'}
+        themeColor={onDark ? 'inverseSecondary' : size === 'sm' ? 'textSecondary' : 'text'}
         style={styles.label}
         numberOfLines={1}
       >

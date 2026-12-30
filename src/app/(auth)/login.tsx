@@ -1,12 +1,13 @@
 import { Link, router } from 'expo-router';
+import { TriangleAlert } from 'lucide-react-native';
 import { useState } from 'react';
 import { KeyboardAvoidingView, Platform, StyleSheet, View } from 'react-native';
 
 import { FormField, PrimaryButton } from '@/components/form-fields';
 import { ScreenContainer } from '@/components/screen-container';
+import { Notice } from '@/components/states';
 import { ThemedText } from '@/components/themed-text';
 import { Spacing } from '@/constants/theme';
-import { useTheme } from '@/hooks/use-theme';
 import { isSupabaseConfigured } from '@/lib/supabase';
 import { validateEmail, validatePassword } from '@/lib/validation';
 import { useAuthStore } from '@/store/auth';
@@ -16,7 +17,6 @@ export default function LoginScreen() {
   const busy = useAuthStore((state) => state.busy);
   const storeError = useAuthStore((state) => state.error);
   const clearError = useAuthStore((state) => state.clearError);
-  const theme = useTheme();
 
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
@@ -45,26 +45,21 @@ export default function LoginScreen() {
 
   if (!configured) {
     return (
-      <ScreenContainer title="Sign in" subtitle="CodeClimb">
-        <View
-          style={[
-            styles.notice,
-            { backgroundColor: theme.backgroundElement, borderColor: theme.border },
-          ]}
-        >
+      <ScreenContainer eyebrow="CodeClimb" title="Sign in" subtitle="Sign in to keep climbing">
+        <Notice tone="warning" icon={TriangleAlert}>
           <ThemedText variant="heading">Server not configured</ThemedText>
           <ThemedText variant="small" themeColor="textSecondary">
             Set EXPO_PUBLIC_SUPABASE_URL and EXPO_PUBLIC_SUPABASE_ANON_KEY in your .env file (see
             .env.example), then restart the dev server.
           </ThemedText>
-        </View>
+        </Notice>
         <PrimaryButton label="Back" variant="ghost" onPress={() => router.back()} />
       </ScreenContainer>
     );
   }
 
   return (
-    <ScreenContainer title="Welcome back" subtitle="Sign in to keep climbing">
+    <ScreenContainer eyebrow="CodeClimb" title="Welcome back" subtitle="Sign in to keep climbing">
       <KeyboardAvoidingView
         style={styles.form}
         behavior={Platform.OS === 'ios' ? 'padding' : undefined}
@@ -93,6 +88,18 @@ export default function LoginScreen() {
           }}
           onBlur={() => setTouched((state) => ({ ...state, password: true }))}
           error={passwordError}
+          action={
+            <Link href="/reset-password" asChild>
+              <ThemedText
+                variant="smallBold"
+                themeColor="accent"
+                accessibilityRole="link"
+                accessibilityLabel="Forgot password"
+              >
+                Forgot password?
+              </ThemedText>
+            </Link>
+          }
           secureTextEntry
           textContentType="password"
           autoComplete="password"
@@ -110,16 +117,16 @@ export default function LoginScreen() {
         <PrimaryButton label="Sign in" onPress={onSubmit} disabled={!canSubmit} busy={busy} />
 
         <View style={styles.links}>
-          <Link href="/reset-password" asChild>
-            <ThemedText variant="smallBold" themeColor="accent" accessibilityRole="link">
-              Forgot password?
-            </ThemedText>
-          </Link>
           <ThemedText variant="small" themeColor="textSecondary">
             No account yet?
           </ThemedText>
           <Link href="/register" asChild>
-            <ThemedText variant="smallBold" themeColor="accent" accessibilityRole="link">
+            <ThemedText
+              variant="smallBold"
+              themeColor="accent"
+              accessibilityRole="link"
+              accessibilityLabel="Create an account"
+            >
               Create one
             </ThemedText>
           </Link>
@@ -140,11 +147,5 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     gap: Spacing.two,
     paddingTop: Spacing.two,
-  },
-  notice: {
-    gap: Spacing.two,
-    padding: Spacing.three,
-    borderRadius: 12,
-    borderWidth: StyleSheet.hairlineWidth,
   },
 });

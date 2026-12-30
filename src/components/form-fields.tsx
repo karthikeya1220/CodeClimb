@@ -1,4 +1,4 @@
-import type { ReactNode } from 'react';
+import { useState, type ReactNode } from 'react';
 import {
   ActivityIndicator,
   Pressable,
@@ -10,7 +10,7 @@ import {
 
 import { ThemedText } from './themed-text';
 
-import { Radius, Spacing, withAlpha } from '@/constants/theme';
+import { Hairline, Radius, Spacing, withAlpha } from '@/constants/theme';
 import { useTheme } from '@/hooks/use-theme';
 
 type FormFieldProps = TextInputProps & {
@@ -20,8 +20,20 @@ type FormFieldProps = TextInputProps & {
   action?: ReactNode;
 };
 
-export function FormField({ label, error, hint, action, style, ...rest }: FormFieldProps) {
+export function FormField({
+  label,
+  error,
+  hint,
+  action,
+  style,
+  onFocus,
+  onBlur,
+  ...rest
+}: FormFieldProps) {
   const theme = useTheme();
+  const [focused, setFocused] = useState(false);
+
+  const borderColor = error ? theme.danger : focused ? theme.accent : theme.borderStrong;
 
   return (
     <View style={styles.field}>
@@ -35,14 +47,19 @@ export function FormField({ label, error, hint, action, style, ...rest }: FormFi
         accessibilityLabel={label}
         autoCapitalize="none"
         placeholderTextColor={theme.textMuted}
+        onFocus={(event) => {
+          setFocused(true);
+          onFocus?.(event);
+        }}
+        onBlur={(event) => {
+          setFocused(false);
+          onBlur?.(event);
+        }}
         {...rest}
         style={[
           styles.input,
-          {
-            backgroundColor: theme.backgroundElement,
-            borderColor: error ? theme.danger : theme.borderStrong,
-            color: theme.text,
-          },
+          { backgroundColor: theme.backgroundElement, borderColor, color: theme.text },
+          focused && styles.inputFocused,
           style,
         ]}
       />
@@ -83,15 +100,15 @@ export function PrimaryButton({
     variant === 'primary'
       ? theme.primaryBg
       : variant === 'danger'
-        ? withAlpha(theme.danger, 0.12)
-        : theme.backgroundElement;
+        ? withAlpha(theme.danger, 0.1)
+        : 'transparent';
   const foreground =
     variant === 'primary' ? theme.primaryText : variant === 'danger' ? theme.danger : theme.text;
   const borderColor =
     variant === 'ghost'
       ? theme.borderStrong
       : variant === 'danger'
-        ? withAlpha(theme.danger, 0.25)
+        ? withAlpha(theme.danger, 0.24)
         : 'transparent';
 
   return (
@@ -105,7 +122,7 @@ export function PrimaryButton({
         styles.button,
         { backgroundColor: background, borderColor },
         inactive && styles.buttonDisabled,
-        pressed && styles.pressed,
+        pressed && !inactive && styles.pressed,
       ]}
     >
       {busy ? <ActivityIndicator color={foreground} size="small" /> : null}
@@ -118,7 +135,7 @@ export function PrimaryButton({
 
 const styles = StyleSheet.create({
   field: {
-    gap: 6,
+    gap: 7,
   },
   labelRow: {
     flexDirection: 'row',
@@ -126,29 +143,36 @@ const styles = StyleSheet.create({
     alignItems: 'center',
   },
   input: {
-    borderWidth: StyleSheet.hairlineWidth,
-    borderRadius: Radius.sm,
-    paddingHorizontal: 12,
-    paddingVertical: 11,
-    fontSize: 14,
-    fontWeight: '400',
-    minHeight: 44,
+    borderWidth: Hairline,
+    borderRadius: Radius.md,
+    paddingHorizontal: 14,
+    paddingVertical: 14,
+    fontSize: 15,
+    letterSpacing: -0.1,
+    minHeight: 50,
+  },
+  inputFocused: {
+    shadowColor: '#191919',
+    shadowOffset: { width: 0, height: 0 },
+    shadowOpacity: 0.06,
+    shadowRadius: 8,
+    elevation: 1,
   },
   button: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
     gap: Spacing.two,
-    borderWidth: StyleSheet.hairlineWidth,
-    borderRadius: Radius.sm,
-    paddingVertical: 11,
-    minHeight: 44,
+    borderWidth: Hairline,
+    borderRadius: Radius.md,
+    paddingVertical: 15,
+    minHeight: 50,
   },
   buttonDisabled: {
-    opacity: 0.45,
+    opacity: 0.4,
   },
   pressed: {
-    opacity: 0.82,
+    opacity: 0.78,
     transform: [{ scale: 0.99 }],
   },
 });

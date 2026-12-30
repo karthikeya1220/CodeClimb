@@ -1,16 +1,18 @@
 import { useQuery } from '@tanstack/react-query';
 import { Circle, CircleCheck } from 'lucide-react-native';
 import { useState } from 'react';
-import { Pressable, StyleSheet, View } from 'react-native';
+import { StyleSheet, View } from 'react-native';
 
 import { DifficultyPill } from '@/components/difficulty-pill';
+import { ListRow } from '@/components/list-row';
 import { PlatformBadge } from '@/components/platform-badge';
 import { ProgressBar } from '@/components/progress-bar';
 import { ScreenContainer } from '@/components/screen-container';
 import { SectionHeader } from '@/components/section-header';
 import { EmptyState, ErrorState, LoadingState } from '@/components/states';
+import { Card } from '@/components/surface';
 import { ThemedText } from '@/components/themed-text';
-import { Radius, Spacing } from '@/constants/theme';
+import { Spacing } from '@/constants/theme';
 import { REVISION_TASKS_FIXTURE } from '@/fixtures/upsolve';
 import { useTheme } from '@/hooks/use-theme';
 import type { RevisionTask } from '@/types';
@@ -33,7 +35,11 @@ export default function UpsolveScreen() {
   const later = tasks.filter((task) => task.dueInDays > 0 && !completed[task.id]);
 
   return (
-    <ScreenContainer title="Upsolve" subtitle="Revisit problems you did not fully solve">
+    <ScreenContainer
+      title="Upsolve"
+      subtitle="Revisit problems you did not fully solve"
+      tabBarSpace
+    >
       {query.isPending ? (
         <LoadingState label="Loading your revision queue…" />
       ) : query.isError ? (
@@ -53,42 +59,50 @@ export default function UpsolveScreen() {
         />
       ) : (
         <>
-          <ProgressBar
-            value={doneCount}
-            max={tasks.length}
-            label="Reviewed today"
-            trailingLabel={`${doneCount} / ${tasks.length}`}
-          />
+          {/* Daily review progress */}
+          <Card style={styles.progressCard}>
+            <ThemedText variant="eyebrow" themeColor="textMuted" style={styles.uppercase}>
+              Daily review
+            </ThemedText>
+            <ProgressBar
+              value={doneCount}
+              max={tasks.length}
+              label="Reviewed today"
+              trailingLabel={`${doneCount} / ${tasks.length}`}
+            />
+          </Card>
 
           {dueToday.length > 0 ? (
             <View style={styles.section}>
               <SectionHeader title="Due today" subtitle={`${dueToday.length} problems`} />
-              <View style={styles.list}>
-                {dueToday.map((task) => (
+              <Card padded={false}>
+                {dueToday.map((task, index) => (
                   <RevisionRow
                     key={task.id}
                     task={task}
+                    divider={index > 0}
                     done={false}
                     onToggle={() => toggle(task)}
                   />
                 ))}
-              </View>
+              </Card>
             </View>
           ) : null}
 
           {later.length > 0 ? (
             <View style={styles.section}>
               <SectionHeader title="Coming up" subtitle={`${later.length} problems`} />
-              <View style={styles.list}>
-                {later.map((task) => (
+              <Card padded={false}>
+                {later.map((task, index) => (
                   <RevisionRow
                     key={task.id}
                     task={task}
+                    divider={index > 0}
                     done={false}
                     onToggle={() => toggle(task)}
                   />
                 ))}
-              </View>
+              </Card>
             </View>
           ) : null}
         </>
@@ -100,47 +114,61 @@ export default function UpsolveScreen() {
 function RevisionRow({
   task,
   done,
+  divider,
   onToggle,
 }: {
   task: RevisionTask;
   done: boolean;
+  divider: boolean;
   onToggle: () => void;
 }) {
   const theme = useTheme();
 
   return (
-    <Pressable
+    <ListRow
+      divider={divider}
       onPress={onToggle}
       accessibilityRole="checkbox"
       accessibilityState={{ checked: done }}
-      style={({ pressed }) => [
-        styles.row,
-        { backgroundColor: theme.backgroundElement, borderColor: theme.border },
-        pressed && styles.pressed,
-      ]}
-    >
-      <View style={styles.icon}>
-        {done ? (
+      leading={
+        done ? (
           <CircleCheck size={20} color={theme.success} strokeWidth={2.25} />
         ) : (
           <Circle size={20} color={theme.textMuted} strokeWidth={2} />
-        )}
-      </View>
-
-      <View style={styles.body}>
-        <ThemedText variant="heading">{task.problemTitle}</ThemedText>
+        )
+      }
+      title={
+        <ThemedText
+          variant="heading"
+          style={done ? { textDecorationLine: 'line-through', color: theme.textMuted } : undefined}
+        >
+          {task.problemTitle}
+        </ThemedText>
+      }
+      subtitle={
         <ThemedText variant="small" themeColor="textSecondary">
           {task.reason}
         </ThemedText>
-        <View style={styles.meta}>
+      }
+      meta={
+        <>
           <PlatformBadge platform={task.platform} size="sm" />
           <DifficultyPill difficulty={task.difficulty} size="sm" />
           <ThemedText variant="small" themeColor="textMuted">
-            {dueLabel(task)} · review #{task.reviewRound}
+            review #{task.reviewRound}
           </ThemedText>
-        </View>
-      </View>
-    </Pressable>
+        </>
+      }
+      trailing={
+        <ThemedText
+          variant="smallBold"
+          numberOfLines={1}
+          themeColor={task.dueInDays === 0 ? 'text' : 'textMuted'}
+        >
+          {dueLabel(task)}
+        </ThemedText>
+      }
+    />
   );
 }
 
@@ -151,35 +179,13 @@ function dueLabel(task: RevisionTask): string {
 }
 
 const styles = StyleSheet.create({
+  uppercase: {
+    textTransform: 'uppercase',
+  },
+  progressCard: {
+    gap: Spacing.two,
+  },
   section: {
-    gap: Spacing.three,
-  },
-  list: {
-    gap: Spacing.two,
-  },
-  row: {
-    flexDirection: 'row',
-    alignItems: 'flex-start',
-    gap: Spacing.two,
-    borderWidth: StyleSheet.hairlineWidth,
-    borderRadius: Radius.md,
-    padding: Spacing.three,
-  },
-  icon: {
-    paddingTop: Spacing.half,
-  },
-  body: {
-    flex: 1,
-    gap: Spacing.half,
-  },
-  meta: {
-    flexDirection: 'row',
-    flexWrap: 'wrap',
-    alignItems: 'center',
-    gap: Spacing.two,
-    marginTop: Spacing.one,
-  },
-  pressed: {
-    opacity: 0.7,
+    gap: Spacing.stack,
   },
 });

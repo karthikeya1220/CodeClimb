@@ -3,7 +3,7 @@ import type { LucideIcon } from 'lucide-react-native';
 
 import { ThemedText } from './themed-text';
 
-import { Radius, Spacing, withAlpha } from '@/constants/theme';
+import { Hairline, Radius, Spacing, withAlpha } from '@/constants/theme';
 import { useTheme } from '@/hooks/use-theme';
 
 type StatCardProps = {
@@ -11,12 +11,16 @@ type StatCardProps = {
   value: string;
   hint?: string;
   icon?: LucideIcon;
-  /** Defaults to the accent token. */
+  /** Defaults to the ink accent. */
   iconColor?: string;
   style?: StyleProp<ViewStyle>;
 };
 
-/** Compact KPI card used for headline numbers. */
+/**
+ * Headline number on a quiet secondary surface. The label is wide-tracked,
+ * the value is tabular, the hint stays subordinate — a deliberate hierarchy
+ * instead of a decorative KPI box.
+ */
 export function StatCard({ label, value, hint, icon: Icon, iconColor, style }: StatCardProps) {
   const theme = useTheme();
   const tint = iconColor ?? theme.accent;
@@ -25,23 +29,25 @@ export function StatCard({ label, value, hint, icon: Icon, iconColor, style }: S
     <View
       style={[
         styles.card,
-        { backgroundColor: theme.backgroundElement, borderColor: theme.border },
+        { backgroundColor: theme.backgroundSecondary, borderColor: theme.border },
         style,
       ]}
     >
-      {Icon ? (
-        <View style={[styles.iconChip, { backgroundColor: withAlpha(tint, 0.15) }]}>
-          <Icon size={16} color={tint} strokeWidth={2.25} />
-        </View>
-      ) : null}
-      <ThemedText variant="label" themeColor="textMuted">
-        {label}
-      </ThemedText>
+      <View style={styles.head}>
+        <ThemedText variant="eyebrow" themeColor="textMuted" numberOfLines={1}>
+          {label}
+        </ThemedText>
+        {Icon ? (
+          <View style={[styles.iconChip, { backgroundColor: withAlpha(tint, 0.14) }]}>
+            <Icon size={14} color={tint} strokeWidth={2} />
+          </View>
+        ) : null}
+      </View>
       <ThemedText variant="display" style={styles.value}>
         {value}
       </ThemedText>
       {hint ? (
-        <ThemedText variant="small" themeColor="textSecondary">
+        <ThemedText variant="small" themeColor="textSecondary" numberOfLines={1}>
           {hint}
         </ThemedText>
       ) : null}
@@ -52,18 +58,24 @@ export function StatCard({ label, value, hint, icon: Icon, iconColor, style }: S
 const styles = StyleSheet.create({
   card: {
     flex: 1,
-    borderWidth: StyleSheet.hairlineWidth,
+    minWidth: 0,
+    borderWidth: Hairline,
     borderRadius: Radius.lg,
     padding: Spacing.three,
     gap: Spacing.one,
   },
+  head: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: Spacing.two,
+  },
   iconChip: {
-    width: 32,
-    height: 32,
-    borderRadius: Radius.sm,
+    width: 26,
+    height: 26,
+    borderRadius: Radius.pill,
     alignItems: 'center',
     justifyContent: 'center',
-    marginBottom: Spacing.two,
   },
   value: {
     marginTop: Spacing.half,

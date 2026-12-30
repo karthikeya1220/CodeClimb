@@ -1,9 +1,12 @@
 import { useSQLiteContext } from 'expo-sqlite';
+import { Minus, Plus } from 'lucide-react-native';
 import { useState } from 'react';
 import { KeyboardAvoidingView, Platform, Pressable, StyleSheet, View } from 'react-native';
 
 import { FormField, PrimaryButton } from '@/components/form-fields';
+import { PlatformBadge } from '@/components/platform-badge';
 import { ScreenContainer } from '@/components/screen-container';
+import { Card } from '@/components/surface';
 import { ThemedText } from '@/components/themed-text';
 import { Radius, Spacing } from '@/constants/theme';
 import { useTheme } from '@/hooks/use-theme';
@@ -36,7 +39,6 @@ const STEP_TITLES: Record<Step, { title: string; subtitle: string }> = {
  */
 export default function OnboardingScreen() {
   const db = useSQLiteContext();
-  const theme = useTheme();
   const user = useAuthStore((state) => state.user);
   const updateProfile = useDataStore((state) => state.updateProfile);
   const saveAccount = useDataStore((state) => state.saveAccount);
@@ -67,6 +69,7 @@ export default function OnboardingScreen() {
 
   const nameCheck = validateDisplayName(displayName);
   const nameError = nameTouched && !nameCheck.ok ? nameCheck.error : null;
+  const dailyGoalCheck = validateDailyGoal(dailyGoal);
 
   const goto = (next: Step) => {
     setSubmitError(null);
@@ -164,13 +167,10 @@ export default function OnboardingScreen() {
 
   return (
     <ScreenContainer
+      eyebrow="CodeClimb"
       title={STEP_TITLES[step].title}
       subtitle={STEP_TITLES[step].subtitle}
-      trailing={
-        <ThemedText variant="label" themeColor="textMuted">
-          {stepIndex + 1}/{STEPS.length}
-        </ThemedText>
-      }
+      trailing={<StepIndicator current={stepIndex + 1} total={STEPS.length} />}
     >
       <KeyboardAvoidingView
         style={styles.form}
@@ -193,14 +193,11 @@ export default function OnboardingScreen() {
               placeholder="Alex Climber"
               hint="2–50 characters"
             />
-            <View
-              style={[
-                styles.card,
-                { backgroundColor: theme.backgroundElement, borderColor: theme.border },
-              ]}
-            >
+            <Card style={styles.cardBody}>
               <View style={styles.cardHeader}>
-                <ThemedText variant="heading">Daily target</ThemedText>
+                <ThemedText variant="eyebrow" themeColor="textMuted" style={styles.uppercase}>
+                  Daily target
+                </ThemedText>
                 <ThemedText variant="small" themeColor="textSecondary">
                   Problems per day
                 </ThemedText>
@@ -208,29 +205,26 @@ export default function OnboardingScreen() {
               <View style={styles.stepper}>
                 <StepButton
                   label="Decrease daily target"
-                  symbol="−"
+                  direction="decrease"
                   disabled={dailyGoal <= 1}
                   onPress={() => setDailyGoal((value) => Math.max(1, value - 1))}
                 />
-                <ThemedText variant="title" style={styles.stepperValue}>
+                <ThemedText variant="display" style={styles.stepperValue}>
                   {dailyGoal}
                 </ThemedText>
                 <StepButton
                   label="Increase daily target"
-                  symbol="+"
+                  direction="increase"
                   disabled={dailyGoal >= 20}
                   onPress={() => setDailyGoal((value) => Math.min(20, value + 1))}
                 />
               </View>
-              {(() => {
-                const check = validateDailyGoal(dailyGoal);
-                return check.ok ? null : (
-                  <ThemedText variant="small" themeColor="danger">
-                    {check.error}
-                  </ThemedText>
-                );
-              })()}
-            </View>
+              {dailyGoalCheck.ok ? null : (
+                <ThemedText variant="small" themeColor="danger" accessibilityRole="alert">
+                  {dailyGoalCheck.error}
+                </ThemedText>
+              )}
+            </Card>
           </>
         ) : null}
 
@@ -267,23 +261,17 @@ export default function OnboardingScreen() {
         {step === 'milestones' ? (
           <View style={styles.milestones}>
             {milestones.map((entry, index) => (
-              <View
-                key={entry.platform}
-                style={[
-                  styles.card,
-                  { backgroundColor: theme.backgroundElement, borderColor: theme.border },
-                ]}
-              >
-                <View style={styles.cardHeader}>
-                  <ThemedText variant="heading">{milestoneTitle(entry.platform)}</ThemedText>
+              <Card key={entry.platform} style={styles.cardBody}>
+                <View style={styles.milestoneHeader}>
+                  <PlatformBadge platform={entry.platform} />
                   <ThemedText variant="small" themeColor="textSecondary">
-                    {milestoneGoalLabel(entry.goalType)} · target {entry.targetValue}
+                    {milestoneGoalLabel(entry.goalType)}
                   </ThemedText>
                 </View>
                 <View style={styles.stepper}>
                   <StepButton
                     label={`Decrease ${entry.platform} target`}
-                    symbol="−"
+                    direction="decrease"
                     disabled={entry.targetValue <= goalStep(entry.goalType).min}
                     onPress={() =>
                       setMilestones((state) =>
@@ -301,12 +289,12 @@ export default function OnboardingScreen() {
                       )
                     }
                   />
-                  <ThemedText variant="subtitle" style={styles.stepperValue}>
+                  <ThemedText variant="display" style={styles.stepperValue}>
                     {entry.targetValue}
                   </ThemedText>
                   <StepButton
                     label={`Increase ${entry.platform} target`}
-                    symbol="+"
+                    direction="increase"
                     disabled={entry.targetValue >= goalStep(entry.goalType).max}
                     onPress={() =>
                       setMilestones((state) =>
@@ -325,7 +313,7 @@ export default function OnboardingScreen() {
                     }
                   />
                 </View>
-              </View>
+              </Card>
             ))}
             <ThemedText variant="small" themeColor="textMuted">
               Defaults: 500 solved, Specialist (1400), 4-star. Adjust to taste.
@@ -365,6 +353,35 @@ export default function OnboardingScreen() {
   );
 }
 
+/** "1 of 3" plus a thin segmented track: filled steps in ink, empty in muted grey. */
+function StepIndicator({ current, total }: { current: number; total: number }) {
+  const theme = useTheme();
+
+  return (
+    <View
+      style={styles.indicator}
+      accessibilityRole="progressbar"
+      accessibilityLabel={`Step ${current} of ${total}`}
+      accessibilityValue={{ min: 1, max: total, now: current }}
+    >
+      <ThemedText variant="smallBold" themeColor="textMuted">
+        {current} of {total}
+      </ThemedText>
+      <View style={styles.segments}>
+        {Array.from({ length: total }, (_, index) => (
+          <View
+            key={index}
+            style={[
+              styles.segment,
+              { backgroundColor: index < current ? theme.accent : theme.backgroundSelected },
+            ]}
+          />
+        ))}
+      </View>
+    </View>
+  );
+}
+
 /** Step sizes per goal type (rating moves in 100s, stars in 1s, solved in 50s). */
 function goalStep(goalType: 'solved_count' | 'rating' | 'stars'): {
   min: number;
@@ -381,17 +398,6 @@ function goalStep(goalType: 'solved_count' | 'rating' | 'stars'): {
   }
 }
 
-function milestoneTitle(platform: PlatformId): string {
-  switch (platform) {
-    case 'leetcode':
-      return 'LeetCode';
-    case 'codeforces':
-      return 'Codeforces';
-    default:
-      return 'CodeChef';
-  }
-}
-
 function milestoneGoalLabel(goalType: 'solved_count' | 'rating' | 'stars'): string {
   switch (goalType) {
     case 'solved_count':
@@ -405,16 +411,17 @@ function milestoneGoalLabel(goalType: 'solved_count' | 'rating' | 'stars'): stri
 
 function StepButton({
   label,
-  symbol,
+  direction,
   disabled,
   onPress,
 }: {
   label: string;
-  symbol: string;
+  direction: 'decrease' | 'increase';
   disabled: boolean;
   onPress: () => void;
 }) {
   const theme = useTheme();
+  const Icon = direction === 'decrease' ? Minus : Plus;
 
   return (
     <Pressable
@@ -426,10 +433,10 @@ function StepButton({
       style={({ pressed }) => [
         styles.stepButton,
         { backgroundColor: theme.backgroundSelected, opacity: disabled ? 0.4 : 1 },
-        pressed && { opacity: 0.7 },
+        pressed && styles.pressed,
       ]}
     >
-      <ThemedText variant="heading">{symbol}</ThemedText>
+      <Icon size={18} color={theme.text} strokeWidth={2.25} />
     </Pressable>
   );
 }
@@ -438,14 +445,14 @@ const styles = StyleSheet.create({
   form: {
     gap: Spacing.three,
   },
-  card: {
-    gap: Spacing.two,
-    borderWidth: StyleSheet.hairlineWidth,
-    borderRadius: Radius.md,
-    padding: Spacing.three,
+  uppercase: {
+    textTransform: 'uppercase',
+  },
+  cardBody: {
+    gap: Spacing.three,
   },
   cardHeader: {
-    gap: 2,
+    gap: Spacing.half,
   },
   stepper: {
     flexDirection: 'row',
@@ -454,17 +461,41 @@ const styles = StyleSheet.create({
     gap: Spacing.three,
   },
   stepButton: {
-    width: 40,
-    height: 40,
-    borderRadius: 20,
+    width: 44,
+    height: 44,
+    borderRadius: Radius.pill,
     alignItems: 'center',
     justifyContent: 'center',
   },
   stepperValue: {
-    minWidth: 64,
+    minWidth: 76,
     textAlign: 'center',
   },
-  milestones: {
+  milestoneHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
     gap: Spacing.two,
+  },
+  milestones: {
+    gap: Spacing.stack,
+  },
+  indicator: {
+    alignItems: 'flex-end',
+    gap: Spacing.one + 2,
+    marginTop: Spacing.half,
+  },
+  segments: {
+    flexDirection: 'row',
+    gap: Spacing.one,
+    width: 76,
+  },
+  segment: {
+    flex: 1,
+    height: 3,
+    borderRadius: Radius.pill,
+  },
+  pressed: {
+    opacity: 0.7,
   },
 });

@@ -1,20 +1,22 @@
 import Constants from 'expo-constants';
 import { router } from 'expo-router';
 import { useSQLiteContext } from 'expo-sqlite';
-import { Minus, Plus } from 'lucide-react-native';
+import { BarChart3, ChevronRight, Minus, Plus } from 'lucide-react-native';
 import { Pressable, StyleSheet, Switch, View } from 'react-native';
 
 import { CodeChefCard } from '@/components/codechef-card';
 import { CodeforcesCard } from '@/components/codeforces-card';
 import { LeetCodeCard } from '@/components/leetcode-card';
+import { ListRow } from '@/components/list-row';
 import { PlatformBadge } from '@/components/platform-badge';
 import { PrimaryButton } from '@/components/form-fields';
 import { ScreenContainer } from '@/components/screen-container';
 import { SectionHeader } from '@/components/section-header';
 import { StatCard } from '@/components/stat-card';
-import { ErrorState, LoadingState } from '@/components/states';
+import { Card } from '@/components/surface';
+import { ErrorState, LoadingState, Notice } from '@/components/states';
 import { ThemedText } from '@/components/themed-text';
-import { Radius, Spacing, withAlpha } from '@/constants/theme';
+import { Hairline, Radius, Shadow, Spacing, withAlpha } from '@/constants/theme';
 import { PROFILE_FIXTURE } from '@/fixtures/profile';
 import { useTheme } from '@/hooks/use-theme';
 import { useAuthStore } from '@/store/auth';
@@ -34,6 +36,12 @@ const STATUS_DOT: Record<VerificationStatus, 'muted' | 'good' | 'bad'> = {
   unverified: 'muted',
   verified: 'good',
   sync_error: 'bad',
+};
+
+const STATUS_LABEL: Record<VerificationStatus, string> = {
+  unverified: 'Unverified',
+  verified: 'Verified',
+  sync_error: 'Sync issue',
 };
 
 export default function ProfileScreen() {
@@ -56,8 +64,6 @@ export default function ProfileScreen() {
   const unsyncedCount = useDataStore((state) => state.unsyncedCount);
   const dataError = useDataStore((state) => state.error);
   const loadData = useDataStore((state) => state.load);
-
-  const card = { backgroundColor: theme.backgroundElement, borderColor: theme.border };
 
   const persist = (patch: Partial<AppSettings>) => {
     void save(db, patch).catch(() => {
@@ -84,49 +90,49 @@ export default function ProfileScreen() {
     <ScreenContainer
       title="Profile"
       subtitle={fromCache ? 'Offline — showing saved data' : 'Your CodeClimb account'}
+      tabBarSpace
     >
-      <View style={[styles.identity, card]}>
-        <View style={[styles.avatar, { backgroundColor: withAlpha(theme.accent, 0.18) }]}>
-          <ThemedText variant="heading" style={{ color: theme.accent }}>
-            {initials}
-          </ThemedText>
+      {/* ── Identity ──────────────────────────────────────────────────── */}
+      <Card tone="highlight">
+        <View style={styles.identity}>
+          <View style={[styles.avatar, { backgroundColor: withAlpha(theme.accent, 0.1) }]}>
+            <ThemedText variant="subtitle" style={{ color: theme.accent }}>
+              {initials}
+            </ThemedText>
+          </View>
+          <View style={styles.identityText}>
+            <ThemedText variant="subtitle" numberOfLines={1}>
+              {displayName}
+            </ThemedText>
+            <ThemedText variant="small" themeColor="textSecondary" numberOfLines={1}>
+              {authUser?.email}
+            </ThemedText>
+            {memberSince ? (
+              <ThemedText variant="small" themeColor="textMuted" numberOfLines={1}>
+                Member since {memberSince}
+              </ThemedText>
+            ) : null}
+          </View>
         </View>
-        <View style={styles.identityText}>
-          <ThemedText variant="subtitle">{displayName}</ThemedText>
-          <ThemedText variant="small" themeColor="textSecondary" numberOfLines={1}>
-            {authUser?.email}
-            {memberSince ? ` · since ${memberSince}` : ''}
-          </ThemedText>
-        </View>
-      </View>
+      </Card>
 
       {unsyncedCount > 0 ? (
-        <View
-          style={[
-            styles.banner,
-            { backgroundColor: withAlpha(theme.warning, 0.14), borderColor: theme.warning },
-          ]}
-        >
-          <ThemedText variant="small" style={{ color: theme.warning }}>
+        <Notice tone="warning">
+          <ThemedText variant="small" themeColor="warning">
             {unsyncedCount} change{unsyncedCount === 1 ? '' : 's'} waiting to sync
           </ThemedText>
-        </View>
+        </Notice>
       ) : null}
 
       {dataError ? (
-        <View
-          style={[
-            styles.banner,
-            { backgroundColor: withAlpha(theme.danger, 0.14), borderColor: theme.danger },
-          ]}
-          accessibilityRole="alert"
-        >
-          <ThemedText variant="small" style={{ color: theme.danger }}>
+        <Notice tone="error">
+          <ThemedText variant="small" themeColor="danger">
             {dataError}
           </ThemedText>
-        </View>
+        </Notice>
       ) : null}
 
+      {/* ── Platform sync surfaces ────────────────────────────────────── */}
       <View style={styles.section}>
         <SectionHeader
           title="Codeforces (live)"
@@ -151,12 +157,26 @@ export default function ProfileScreen() {
         <CodeChefCard />
       </View>
 
-      <PrimaryButton
-        label="View skill analytics"
-        variant="ghost"
-        onPress={() => router.push('/analytics')}
-      />
+      {/* ── Analytics entry ───────────────────────────────────────────── */}
+      <View style={styles.section}>
+        <SectionHeader title="Insights" subtitle="Estimates derived from your own synced history" />
+        <Card padded={false}>
+          <ListRow
+            onPress={() => router.push('/analytics')}
+            accessibilityLabel="View skill analytics"
+            leading={<BarChart3 size={18} color={theme.textSecondary} strokeWidth={1.75} />}
+            title={<ThemedText variant="heading">Skill analytics</ThemedText>}
+            subtitle={
+              <ThemedText variant="small" themeColor="textSecondary" numberOfLines={2}>
+                Topic strength, activity and difficulty progression
+              </ThemedText>
+            }
+            trailing={<ChevronRight size={16} color={theme.textMuted} strokeWidth={2} />}
+          />
+        </Card>
+      </View>
 
+      {/* ── Overview (sample) ─────────────────────────────────────────── */}
       <View style={styles.section}>
         <SectionHeader
           title="Overview (sample data)"
@@ -177,6 +197,7 @@ export default function ProfileScreen() {
         </View>
       </View>
 
+      {/* ── Linked accounts ───────────────────────────────────────────── */}
       <View style={styles.section}>
         <SectionHeader
           title="Platform accounts"
@@ -196,54 +217,62 @@ export default function ProfileScreen() {
             }}
           />
         ) : (
-          <View style={styles.list}>
+          <>
             {accounts.length === 0 ? (
               <ThemedText variant="small" themeColor="textMuted">
                 No platforms linked yet.
               </ThemedText>
             ) : (
-              accounts.map((account) => (
-                <View key={account.id} style={[styles.row, card]}>
-                  <PlatformBadge platform={account.platform} />
-                  <View style={styles.rowEnd}>
-                    <View style={styles.statusRow}>
-                      <View
-                        style={[
-                          styles.statusDot,
-                          {
-                            backgroundColor:
-                              STATUS_DOT[account.verificationStatus] === 'good'
-                                ? theme.success
-                                : STATUS_DOT[account.verificationStatus] === 'bad'
-                                  ? theme.danger
-                                  : theme.textMuted,
-                          },
-                        ]}
-                      />
-                      <ThemedText variant="small" themeColor="textMuted">
-                        @{account.username}
-                      </ThemedText>
-                    </View>
-                    <ThemedText variant="small" themeColor="textMuted">
-                      {account.verificationStatus === 'verified'
-                        ? 'Verified'
-                        : account.verificationStatus === 'sync_error'
-                          ? 'Sync issue'
-                          : 'Unverified'}
-                    </ThemedText>
-                  </View>
-                </View>
-              ))
+              <Card padded={false}>
+                {accounts.map((account) => {
+                  const statusTone = STATUS_DOT[account.verificationStatus];
+                  return (
+                    <ListRow
+                      key={account.id}
+                      onPress={() => router.push('/accounts')}
+                      accessibilityLabel={`${account.platform} account @${account.username}, ${STATUS_LABEL[account.verificationStatus]}. Manage accounts.`}
+                      leading={<PlatformBadge platform={account.platform} size="md" />}
+                      title={
+                        <ThemedText variant="heading" numberOfLines={1}>
+                          @{account.username}
+                        </ThemedText>
+                      }
+                      subtitle={
+                        <View style={styles.statusRow}>
+                          <View
+                            style={[
+                              styles.statusDot,
+                              {
+                                backgroundColor:
+                                  statusTone === 'good'
+                                    ? theme.success
+                                    : statusTone === 'bad'
+                                      ? theme.danger
+                                      : theme.textMuted,
+                              },
+                            ]}
+                          />
+                          <ThemedText variant="small" themeColor="textMuted">
+                            {STATUS_LABEL[account.verificationStatus]}
+                          </ThemedText>
+                        </View>
+                      }
+                      trailing={<ChevronRight size={16} color={theme.textMuted} strokeWidth={2} />}
+                    />
+                  );
+                })}
+              </Card>
             )}
             <PrimaryButton
               label="Manage accounts"
               variant="ghost"
               onPress={() => router.push('/accounts')}
             />
-          </View>
+          </>
         )}
       </View>
 
+      {/* ── Settings ──────────────────────────────────────────────────── */}
       <View style={styles.section}>
         <SectionHeader title="Settings" subtitle="Saved to the local database" />
         {status === 'loading' ? (
@@ -254,91 +283,103 @@ export default function ProfileScreen() {
             onRetry={() => void hydrate(db)}
           />
         ) : (
-          <View style={styles.list}>
-            <View style={[styles.settingRow, card]}>
-              <View style={styles.settingText}>
-                <ThemedText variant="heading">Appearance</ThemedText>
-                <ThemedText variant="small" themeColor="textSecondary">
-                  Dark is the default
-                </ThemedText>
-              </View>
-              <View style={[styles.segment, { backgroundColor: theme.backgroundSelected }]}>
-                {THEME_OPTIONS.map((option) => {
-                  const selected = settings.themePreference === option.value;
-                  return (
-                    <Pressable
-                      key={option.value}
-                      onPress={() => persist({ themePreference: option.value })}
-                      accessibilityRole="button"
-                      accessibilityState={{ selected }}
-                      style={({ pressed }) => [
-                        styles.segmentItem,
-                        selected && { backgroundColor: theme.backgroundElement },
-                        pressed && styles.pressed,
-                      ]}
-                    >
-                      <ThemedText
-                        variant="smallBold"
-                        style={{ color: selected ? theme.text : theme.textSecondary }}
-                      >
-                        {option.label}
-                      </ThemedText>
-                    </Pressable>
-                  );
-                })}
-              </View>
-            </View>
-
-            <View style={[styles.settingRow, card]}>
-              <View style={styles.settingText}>
-                <ThemedText variant="heading">Daily goal</ThemedText>
-                <ThemedText variant="small" themeColor="textSecondary">
-                  Problems per day
-                </ThemedText>
-              </View>
-              <View style={styles.stepper}>
-                <StepperButton
-                  label="Decrease daily goal"
-                  icon={<Minus size={16} color={theme.text} strokeWidth={2.5} />}
-                  disabled={settings.dailyGoal <= 1}
-                  onPress={() => persist({ dailyGoal: Math.max(1, settings.dailyGoal - 1) })}
-                />
-                <ThemedText variant="heading" style={styles.stepperValue}>
-                  {settings.dailyGoal}
-                </ThemedText>
-                <StepperButton
-                  label="Increase daily goal"
-                  icon={<Plus size={16} color={theme.text} strokeWidth={2.5} />}
-                  disabled={settings.dailyGoal >= 20}
-                  onPress={() => persist({ dailyGoal: Math.min(20, settings.dailyGoal + 1) })}
-                />
-              </View>
-            </View>
-
-            <View style={[styles.settingRow, card]}>
-              <View style={styles.settingText}>
-                <ThemedText variant="heading">Upsolve reminder</ThemedText>
-                <ThemedText variant="small" themeColor="textSecondary">
-                  Nudge me when reviews are due
-                </ThemedText>
-              </View>
-              <Switch
-                value={settings.remindUpsolve}
-                onValueChange={(value) => persist({ remindUpsolve: value })}
-                trackColor={{ false: theme.backgroundSelected, true: withAlpha(theme.accent, 0.6) }}
-                thumbColor={settings.remindUpsolve ? theme.accent : theme.textMuted}
+          <>
+            <Card padded={false}>
+              <SettingRow
+                stacked
+                title="Appearance"
+                subtitle="Light is the default"
+                control={
+                  <View style={[styles.segment, { backgroundColor: theme.backgroundSelected }]}>
+                    {THEME_OPTIONS.map((option) => {
+                      const selected = settings.themePreference === option.value;
+                      return (
+                        <Pressable
+                          key={option.value}
+                          onPress={() => persist({ themePreference: option.value })}
+                          accessibilityRole="button"
+                          accessibilityLabel={`Appearance ${option.label}`}
+                          accessibilityState={{ selected }}
+                          style={({ pressed }) => [
+                            styles.segmentItem,
+                            selected && [
+                              styles.segmentSelected,
+                              {
+                                backgroundColor: theme.backgroundElement,
+                                borderColor: theme.border,
+                                borderWidth: Hairline,
+                              },
+                            ],
+                            pressed && styles.pressed,
+                          ]}
+                        >
+                          <ThemedText
+                            variant="smallBold"
+                            style={{ color: selected ? theme.text : theme.textSecondary }}
+                          >
+                            {option.label}
+                          </ThemedText>
+                        </Pressable>
+                      );
+                    })}
+                  </View>
+                }
               />
-            </View>
+
+              <SettingRow
+                divider
+                title="Daily goal"
+                subtitle="Problems per day"
+                control={
+                  <View style={styles.stepper}>
+                    <StepperButton
+                      label="Decrease daily goal"
+                      icon={<Minus size={15} color={theme.text} strokeWidth={2.5} />}
+                      disabled={settings.dailyGoal <= 1}
+                      onPress={() => persist({ dailyGoal: Math.max(1, settings.dailyGoal - 1) })}
+                    />
+                    <ThemedText variant="subtitle" style={styles.stepperValue}>
+                      {settings.dailyGoal}
+                    </ThemedText>
+                    <StepperButton
+                      label="Increase daily goal"
+                      icon={<Plus size={15} color={theme.text} strokeWidth={2.5} />}
+                      disabled={settings.dailyGoal >= 20}
+                      onPress={() => persist({ dailyGoal: Math.min(20, settings.dailyGoal + 1) })}
+                    />
+                  </View>
+                }
+              />
+
+              <SettingRow
+                divider
+                title="Upsolve reminder"
+                subtitle="Nudge me when reviews are due"
+                control={
+                  <Switch
+                    value={settings.remindUpsolve}
+                    onValueChange={(value) => persist({ remindUpsolve: value })}
+                    accessibilityLabel="Upsolve reminder"
+                    trackColor={{
+                      false: theme.backgroundSelected,
+                      true: withAlpha(theme.accent, 0.6),
+                    }}
+                    thumbColor={settings.remindUpsolve ? theme.accent : theme.textMuted}
+                  />
+                }
+              />
+            </Card>
 
             {error ? (
               <ThemedText variant="small" themeColor="danger">
                 {error}
               </ThemedText>
             ) : null}
-          </View>
+          </>
         )}
       </View>
 
+      {/* ── Sign out ──────────────────────────────────────────────────── */}
       <View style={styles.section}>
         <PrimaryButton
           label="Sign out"
@@ -351,20 +392,74 @@ export default function ProfileScreen() {
         />
       </View>
 
+      {/* ── About ─────────────────────────────────────────────────────── */}
       <View style={styles.section}>
         <SectionHeader title="About" />
-        <View style={[styles.about, card]}>
-          <ThemedText variant="small" themeColor="textSecondary">
-            CodeClimb
-          </ThemedText>
-          <ThemedText variant="smallBold">v{APP_VERSION}</ThemedText>
-        </View>
+        <Card>
+          <View style={styles.aboutRow}>
+            <ThemedText variant="small" themeColor="textSecondary">
+              CodeClimb
+            </ThemedText>
+            <ThemedText variant="smallBold">v{APP_VERSION}</ThemedText>
+          </View>
+        </Card>
         <ThemedText variant="small" themeColor="textMuted">
           Revisions and settings are stored on this device; your profile syncs to your account when
           online.
         </ThemedText>
       </View>
     </ScreenContainer>
+  );
+}
+
+/** Label + description on the left, control flush right inside a `ListRow`. */
+function SettingRow({
+  title,
+  subtitle,
+  control,
+  divider,
+  stacked = false,
+}: {
+  title: string;
+  subtitle: string;
+  control: React.ReactNode;
+  divider?: boolean;
+  /** Renders the control on its own line beneath the label (wide controls). */
+  stacked?: boolean;
+}) {
+  const text = (
+    <View style={styles.settingText}>
+      <ThemedText variant="heading">{title}</ThemedText>
+      <ThemedText variant="small" themeColor="textSecondary">
+        {subtitle}
+      </ThemedText>
+    </View>
+  );
+
+  if (stacked) {
+    return (
+      <ListRow
+        divider={divider}
+        title={
+          <View style={styles.settingStack}>
+            {text}
+            {control}
+          </View>
+        }
+      />
+    );
+  }
+
+  return (
+    <ListRow
+      divider={divider}
+      title={
+        <View style={styles.settingRow}>
+          {text}
+          {control}
+        </View>
+      }
+    />
   );
 }
 
@@ -403,51 +498,26 @@ const styles = StyleSheet.create({
   identity: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 12,
-    borderWidth: StyleSheet.hairlineWidth,
-    borderRadius: Radius.lg,
-    padding: 14,
+    gap: Spacing.three,
   },
   avatar: {
-    width: 44,
-    height: 44,
-    borderRadius: Radius.sm,
+    width: 52,
+    height: 52,
+    borderRadius: Radius.pill,
     alignItems: 'center',
     justifyContent: 'center',
   },
   identityText: {
     flex: 1,
     gap: 2,
-  },
-  banner: {
-    borderWidth: StyleSheet.hairlineWidth,
-    borderRadius: Radius.sm,
-    paddingVertical: 8,
-    paddingHorizontal: 12,
-    alignItems: 'center',
+    minWidth: 0,
   },
   statRow: {
     flexDirection: 'row',
-    gap: 10,
+    gap: Spacing.stack,
   },
   section: {
-    gap: 10,
-  },
-  list: {
-    gap: 8,
-  },
-  row: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    gap: Spacing.two,
-    borderWidth: StyleSheet.hairlineWidth,
-    borderRadius: Radius.md,
-    padding: 12,
-  },
-  rowEnd: {
-    alignItems: 'flex-end',
-    gap: 2,
+    gap: Spacing.stack,
   },
   statusRow: {
     flexDirection: 'row',
@@ -463,50 +533,55 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    gap: 12,
-    borderWidth: StyleSheet.hairlineWidth,
-    borderRadius: Radius.md,
-    padding: 12,
+    gap: Spacing.three,
+  },
+  settingStack: {
+    gap: Spacing.two,
+    minWidth: 0,
   },
   settingText: {
     flex: 1,
     gap: 2,
+    minWidth: 0,
   },
   segment: {
     flexDirection: 'row',
-    borderRadius: Radius.xs,
-    padding: 2,
-    gap: 2,
+    alignSelf: 'flex-start',
+    borderRadius: Radius.pill,
+    padding: Spacing.half,
+    gap: Spacing.half,
   },
   segmentItem: {
-    paddingVertical: 5,
-    paddingHorizontal: 8,
-    borderRadius: Radius.xs - 2,
+    paddingVertical: 6,
+    paddingHorizontal: Spacing.two,
+    borderRadius: Radius.pill,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  segmentSelected: {
+    ...Shadow.soft,
   },
   stepper: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 8,
+    gap: Spacing.two,
   },
   stepperButton: {
     width: 30,
     height: 30,
-    borderRadius: Radius.xs,
+    borderRadius: Radius.pill,
     alignItems: 'center',
     justifyContent: 'center',
   },
   stepperValue: {
-    minWidth: 22,
+    minWidth: 26,
     textAlign: 'center',
-    fontVariant: ['tabular-nums'],
   },
-  about: {
+  aboutRow: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    borderWidth: StyleSheet.hairlineWidth,
-    borderRadius: Radius.md,
-    padding: 12,
+    gap: Spacing.two,
   },
   pressed: {
     opacity: 0.7,

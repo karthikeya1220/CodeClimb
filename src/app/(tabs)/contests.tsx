@@ -1,5 +1,13 @@
 import { useSQLiteContext } from 'expo-sqlite';
-import { Bell, BellOff, CalendarDays, ExternalLink, RefreshCw } from 'lucide-react-native';
+import {
+  Bell,
+  BellOff,
+  CalendarDays,
+  ChevronDown,
+  ChevronUp,
+  ExternalLink,
+  RefreshCw,
+} from 'lucide-react-native';
 import { useEffect, useMemo, useState } from 'react';
 import {
   ActivityIndicator,
@@ -11,12 +19,15 @@ import {
   View,
 } from 'react-native';
 
+import { FilterChip } from '@/components/filter-chip';
+import { ListRow } from '@/components/list-row';
 import { PlatformBadge } from '@/components/platform-badge';
 import { ScreenContainer } from '@/components/screen-container';
 import { SectionHeader } from '@/components/section-header';
-import { EmptyState, LoadingState } from '@/components/states';
+import { EmptyState, LoadingState, Notice } from '@/components/states';
+import { Card } from '@/components/surface';
 import { ThemedText } from '@/components/themed-text';
-import { Radius, Spacing, withAlpha } from '@/constants/theme';
+import { Hairline, Radius, Spacing, withAlpha } from '@/constants/theme';
 import { useTheme } from '@/hooks/use-theme';
 import { isContestCacheExpired } from '@/platforms/contests/cache';
 import {
@@ -51,6 +62,12 @@ const PHASE_FILTERS: readonly { key: ContestPhase; label: string }[] = [
   { key: 'ongoing', label: 'Ongoing' },
   { key: 'past', label: 'Past' },
 ];
+
+const PLATFORM_LABEL: Record<PlatformId, string> = {
+  codeforces: 'Codeforces',
+  leetcode: 'LeetCode',
+  codechef: 'CodeChef',
+};
 
 const PLATFORMS: readonly PlatformId[] = ['codeforces', 'leetcode', 'codechef'];
 
@@ -178,12 +195,11 @@ export default function ContestsScreen() {
     (platform) => platforms[platform].snapshot !== null,
   );
 
-  const card = { backgroundColor: theme.backgroundElement, borderColor: theme.border };
-
   return (
     <ScreenContainer
       title="Contests"
       subtitle="Schedules shown in your local timezone"
+      tabBarSpace
       trailing={
         <Pressable
           onPress={() => void refreshAll(db)}
@@ -207,46 +223,60 @@ export default function ContestsScreen() {
         </Pressable>
       }
     >
-      {/* Source freshness summary */}
-      <View style={[styles.statusCard, card]}>
-        {PLATFORMS.map((platform) => {
-          const slice = platforms[platform];
-          const label = slice.loading
-            ? 'Syncing…'
-            : slice.error
-              ? 'Error'
-              : !slice.snapshot
-                ? 'Unavailable'
-                : slice.fromCache
-                  ? 'Cached'
-                  : 'Fresh';
-          const color = slice.error
-            ? theme.danger
-            : slice.fromCache
-              ? theme.warning
-              : slice.snapshot
-                ? theme.success
-                : theme.textMuted;
-          return (
-            <View key={platform} style={styles.statusCol}>
-              <PlatformBadge platform={platform} size="sm" />
-              <ThemedText variant="smallBold" style={{ color }}>
-                {label}
-              </ThemedText>
-              <ThemedText variant="small" themeColor="textMuted" numberOfLines={1}>
-                {formatUpdated(slice.snapshot?.fetchedAt)}
-              </ThemedText>
-            </View>
-          );
-        })}
-      </View>
+      {/* Source freshness strip */}
+      <Card>
+        <View style={styles.statusRow}>
+          {PLATFORMS.map((platform, index) => {
+            const slice = platforms[platform];
+            const label = slice.loading
+              ? 'Syncing…'
+              : slice.error
+                ? 'Error'
+                : !slice.snapshot
+                  ? 'Unavailable'
+                  : slice.fromCache
+                    ? 'Cached'
+                    : 'Fresh';
+            const color = slice.error
+              ? theme.danger
+              : slice.fromCache
+                ? theme.warning
+                : slice.snapshot
+                  ? theme.success
+                  : theme.textMuted;
+            return (
+              <View
+                key={platform}
+                style={[
+                  styles.statusCol,
+                  index > 0 && {
+                    borderLeftWidth: Hairline,
+                    borderLeftColor: theme.divider,
+                    paddingLeft: Spacing.two,
+                  },
+                ]}
+              >
+                <PlatformBadge platform={platform} size="sm" />
+                <ThemedText variant="smallBold" style={{ color }} numberOfLines={1}>
+                  {label}
+                </ThemedText>
+                <ThemedText variant="small" themeColor="textMuted" numberOfLines={1}>
+                  {formatUpdated(slice.snapshot?.fetchedAt)}
+                </ThemedText>
+              </View>
+            );
+          })}
+        </View>
+      </Card>
 
-      {/* Local reminder settings card */}
-      <View style={[styles.reminderCard, card]}>
+      {/* Local reminder settings (collapsible) */}
+      <Card style={styles.reminderCard}>
         <Pressable
           onPress={() => setShowSettings((prev) => !prev)}
           accessibilityRole="button"
-          style={styles.reminderHeader}
+          accessibilityLabel={showSettings ? 'Hide reminder settings' : 'Show reminder settings'}
+          accessibilityState={{ expanded: showSettings }}
+          style={({ pressed }) => [styles.reminderHeader, pressed && styles.pressed]}
         >
           <View style={styles.reminderTitleRow}>
             {reminderSettings.enabled ? (
@@ -254,29 +284,39 @@ export default function ContestsScreen() {
             ) : (
               <BellOff size={16} color={theme.textMuted} strokeWidth={2.25} />
             )}
-            <ThemedText variant="smallBold">
-              Local reminders · {reminderSettings.enabled ? `${scheduledCount} scheduled` : 'Off'}
-            </ThemedText>
+            <ThemedText variant="heading">Local reminders</ThemedText>
           </View>
-          <ThemedText variant="smallBold" themeColor="accent">
-            {showSettings ? 'Hide' : 'Settings'}
-          </ThemedText>
+          <View style={styles.reminderHeaderEnd}>
+            <ThemedText variant="small" themeColor="textSecondary">
+              {reminderSettings.enabled ? `${scheduledCount} scheduled` : 'Off'}
+            </ThemedText>
+            <ThemedText variant="smallBold" themeColor="textSecondary">
+              {showSettings ? 'Hide' : 'Settings'}
+            </ThemedText>
+            {showSettings ? (
+              <ChevronUp size={15} color={theme.textMuted} strokeWidth={2.25} />
+            ) : (
+              <ChevronDown size={15} color={theme.textMuted} strokeWidth={2.25} />
+            )}
+          </View>
         </Pressable>
 
         {showSettings ? (
           <View style={styles.settingsBody}>
             <View style={styles.settingRow}>
               <View style={styles.settingText}>
-                <ThemedText variant="smallBold">Enable contest reminders</ThemedText>
-                <ThemedText variant="small" themeColor="textMuted">
+                <ThemedText variant="heading">Enable contest reminders</ThemedText>
+                <ThemedText variant="small" themeColor="textSecondary">
                   Uses local device notifications only (no account data sent).
                 </ThemedText>
               </View>
               <Switch
                 value={reminderSettings.enabled}
                 onValueChange={(value) => void updateReminderSettings(db, { enabled: value })}
+                accessibilityLabel="Enable contest reminders"
                 trackColor={{ false: theme.backgroundSelected, true: withAlpha(theme.accent, 0.6) }}
-                thumbColor={reminderSettings.enabled ? theme.accent : theme.textMuted}
+                ios_backgroundColor={theme.backgroundSelected}
+                thumbColor={reminderSettings.enabled ? theme.backgroundElement : theme.textMuted}
               />
             </View>
 
@@ -306,7 +346,8 @@ export default function ContestsScreen() {
                 {PLATFORMS.map((platform) => (
                   <FilterChip
                     key={platform}
-                    label={platform}
+                    label={PLATFORM_LABEL[platform]}
+                    dot={theme[platform]}
                     selected={reminderSettings.platforms[platform]}
                     onPress={() =>
                       void updateReminderSettings(db, {
@@ -321,18 +362,21 @@ export default function ContestsScreen() {
         ) : null}
 
         {reminderError ? (
-          <ThemedText variant="small" themeColor="danger" accessibilityRole="alert">
-            {reminderError}
-          </ThemedText>
+          <Notice tone="error">
+            <ThemedText variant="small" themeColor="danger">
+              {reminderError}
+            </ThemedText>
+          </Notice>
         ) : null}
-      </View>
+      </Card>
 
-      {/* Platform filters */}
+      {/* Platform + phase filters */}
       <View style={styles.filterGroup}>
         <ScrollView
           horizontal
           showsHorizontalScrollIndicator={false}
-          contentContainerStyle={styles.chipRow}
+          style={styles.filterScroll}
+          contentContainerStyle={styles.scrollChipRow}
         >
           {PLATFORM_FILTERS.map((option) => (
             <FilterChip
@@ -340,6 +384,7 @@ export default function ContestsScreen() {
               label={option.label}
               selected={platformFilter === option.key}
               onPress={() => setPlatformFilter(option.key)}
+              dot={option.key === 'all' ? undefined : theme[option.key]}
             />
           ))}
         </ScrollView>
@@ -357,18 +402,11 @@ export default function ContestsScreen() {
 
       {/* Visible source errors (never swallowed) */}
       {selectedErrors.map((entry) => (
-        <View
-          key={entry.platform}
-          style={[
-            styles.errorBanner,
-            { backgroundColor: withAlpha(theme.danger, 0.12), borderColor: theme.danger },
-          ]}
-          accessibilityRole="alert"
-        >
-          <ThemedText variant="small" style={{ color: theme.danger }}>
+        <Notice key={entry.platform} tone="error">
+          <ThemedText variant="small" themeColor="danger">
             {entry.platform}: {entry.error}
           </ThemedText>
-        </View>
+        </Notice>
       ))}
 
       {/* Contest list / loading / empty states */}
@@ -386,8 +424,8 @@ export default function ContestsScreen() {
             }
             subtitle={`${visibleContests.length} shown · local device time`}
           />
-          <View style={styles.list}>
-            {visibleContests.map((contest) => {
+          <Card padded={false}>
+            {visibleContests.map((contest, index) => {
               const key = makeContestKey(contest.platform, contest.id);
               const reminder = reminders[key] ?? null;
               const canRemind =
@@ -405,6 +443,7 @@ export default function ContestsScreen() {
                   contest={contest}
                   phase={phaseFilter}
                   nowMs={nowMs}
+                  divider={index > 0}
                   reminder={reminder}
                   canSchedule={canRemind}
                   defaultLeadLabel={formatReminderLead(reminderSettings.defaultLeadMinutes)}
@@ -418,7 +457,7 @@ export default function ContestsScreen() {
                 />
               );
             })}
-          </View>
+          </Card>
         </View>
       ) : selectedErrors.length > 0 && !hasAnySnapshot ? (
         <EmptyState
@@ -455,6 +494,7 @@ function ContestRow({
   contest,
   phase,
   nowMs,
+  divider,
   reminder,
   canSchedule,
   defaultLeadLabel,
@@ -463,6 +503,7 @@ function ContestRow({
   contest: ContestItem;
   phase: ContestPhase;
   nowMs: number;
+  divider: boolean;
   reminder: ContestReminder | null;
   canSchedule: boolean;
   defaultLeadLabel: string;
@@ -472,6 +513,7 @@ function ContestRow({
   const startMs = Date.parse(contest.startAtUtc);
   const endMs = Date.parse(contest.endAtUtc);
   const canOpen = isSafeContestUrl(contest.platform, contest.url);
+  const url = canOpen ? contest.url : null;
 
   const countdown =
     phase === 'upcoming'
@@ -480,103 +522,103 @@ function ContestRow({
         ? formatCountdown(endMs, nowMs)
         : null;
 
+  const showReminder = phase === 'upcoming' && (reminder !== null || canSchedule);
+
   return (
-    <View
-      style={[styles.row, { backgroundColor: theme.backgroundElement, borderColor: theme.border }]}
-    >
-      <Pressable
-        disabled={!canOpen}
-        onPress={() => {
-          if (canOpen && contest.url) {
-            void Linking.openURL(contest.url);
-          }
-        }}
-        accessibilityRole={canOpen ? 'link' : 'text'}
-        style={({ pressed }) => [styles.rowBody, pressed && canOpen && styles.pressed]}
-      >
-        <View style={styles.rowHeader}>
-          <PlatformBadge platform={contest.platform} size="sm" />
-          {countdown ? (
-            <ThemedText
-              variant="smallBold"
-              style={{ color: phase === 'ongoing' ? theme.success : theme.accent }}
-            >
-              {phase === 'ongoing' ? `Ends in ${countdown}` : `Starts in ${countdown}`}
+    <ListRow
+      divider={divider}
+      onPress={url ? () => void Linking.openURL(url) : undefined}
+      accessibilityRole={url ? 'link' : 'text'}
+      title={<ThemedText variant="heading">{contest.name}</ThemedText>}
+      subtitle={
+        countdown ? (
+          <View style={styles.countdownRow}>
+            <ThemedText variant="eyebrow" themeColor="textMuted">
+              {phase === 'ongoing' ? 'Ends in' : 'Starts in'}
             </ThemedText>
-          ) : null}
-        </View>
-        <ThemedText variant="heading">{contest.name}</ThemedText>
-        <ThemedText variant="small" themeColor="textSecondary">
-          {formatLocalStart(contest.startAtUtc)} · {formatDuration(contest.durationSeconds)}
-        </ThemedText>
-        <View style={styles.rowFooter}>
+            <ThemedText
+              variant="metric"
+              numberOfLines={1}
+              style={{ color: phase === 'ongoing' ? theme.success : theme.text }}
+            >
+              {countdown}
+            </ThemedText>
+          </View>
+        ) : undefined
+      }
+      meta={
+        <>
+          <PlatformBadge platform={contest.platform} size="sm" />
+          <ThemedText variant="small" themeColor="textMuted">
+            {formatLocalStart(contest.startAtUtc)} · {formatDuration(contest.durationSeconds)}
+          </ThemedText>
           <ThemedText variant="small" themeColor="textMuted">
             {contest.source === 'official_api' ? 'Official API' : 'Public JSON (unofficial)'}
           </ThemedText>
-          {canOpen ? <ExternalLink size={13} color={theme.textMuted} strokeWidth={2.25} /> : null}
-        </View>
-      </Pressable>
-
-      {phase === 'upcoming' && (reminder || canSchedule) ? (
-        <Pressable
-          onPress={onToggleReminder}
-          accessibilityLabel={
-            reminder
-              ? `Cancel reminder for ${contest.name}`
-              : `Remind me ${defaultLeadLabel} before ${contest.name}`
-          }
-          accessibilityRole="button"
-          style={({ pressed }) => [
-            styles.remindBtn,
-            {
-              backgroundColor: reminder ? withAlpha(theme.accent, 0.16) : theme.backgroundSelected,
-              borderColor: reminder ? theme.accent : theme.border,
-            },
-            pressed && styles.pressed,
-          ]}
-        >
-          {reminder ? (
-            <Bell size={14} color={theme.accent} strokeWidth={2.25} />
-          ) : (
-            <BellOff size={14} color={theme.textSecondary} strokeWidth={2.25} />
-          )}
-          <ThemedText
-            variant="smallBold"
-            style={{ color: reminder ? theme.accent : theme.textSecondary }}
-          >
-            {reminder ? formatReminderLead(reminder.leadMinutes) : 'Remind'}
-          </ThemedText>
-        </Pressable>
-      ) : null}
-    </View>
+        </>
+      }
+      trailing={
+        showReminder ? (
+          <ReminderPill
+            active={reminder !== null}
+            label={reminder ? formatReminderLead(reminder.leadMinutes) : 'Remind'}
+            accessibilityLabel={
+              reminder
+                ? `Cancel reminder for ${contest.name}`
+                : `Remind me ${defaultLeadLabel} before ${contest.name}`
+            }
+            onPress={onToggleReminder}
+          />
+        ) : url ? (
+          <ExternalLink size={15} color={theme.textMuted} strokeWidth={2} />
+        ) : undefined
+      }
+    />
   );
 }
 
-function FilterChip({
+/** On/off reminder control: ink when armed, quiet hairline when not. */
+function ReminderPill({
+  active,
   label,
-  selected,
+  accessibilityLabel,
   onPress,
 }: {
+  active: boolean;
   label: string;
-  selected: boolean;
+  accessibilityLabel: string;
   onPress: () => void;
 }) {
   const theme = useTheme();
+
   return (
     <Pressable
       onPress={onPress}
+      accessibilityLabel={accessibilityLabel}
       accessibilityRole="button"
-      accessibilityState={{ selected }}
+      accessibilityState={{ checked: active }}
       style={({ pressed }) => [
-        styles.chip,
-        {
-          backgroundColor: selected ? theme.accent : theme.backgroundElement,
-          borderColor: selected ? theme.accent : theme.border,
-        },
+        styles.remindPill,
+        active
+          ? { backgroundColor: theme.primaryBg }
+          : {
+              backgroundColor: theme.backgroundSecondary,
+              borderColor: theme.borderStrong,
+              borderWidth: Hairline,
+            },
         pressed && styles.pressed,
       ]}
     >
-      <ThemedText variant="smallBold" style={{ color: selected ? '#FFFFFF' : theme.textSecondary }}>
+      {active ? (
+        <Bell size={13} color={theme.primaryText} strokeWidth={2.25} />
+      ) : (
+        <BellOff size={13} color={theme.textSecondary} strokeWidth={2.25} />
+      )}
+      <ThemedText
+        variant="smallBold"
+        numberOfLines={1}
+        style={{ color: active ? theme.primaryText : theme.textSecondary }}
+      >
         {label}
       </ThemedText>
     </Pressable>
@@ -589,107 +631,86 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     gap: 5,
     borderWidth: StyleSheet.hairlineWidth,
-    borderRadius: Radius.xs,
-    paddingVertical: 5,
-    paddingHorizontal: 10,
+    borderRadius: Radius.pill,
+    paddingVertical: 7,
+    paddingHorizontal: 12,
+    marginTop: 2,
   },
-  statusCard: {
+  statusRow: {
     flexDirection: 'row',
     gap: Spacing.two,
-    borderWidth: StyleSheet.hairlineWidth,
-    borderRadius: Radius.lg,
-    padding: 14,
   },
   statusCol: {
     flex: 1,
-    gap: 2,
+    minWidth: 0,
+    gap: 3,
     alignItems: 'flex-start',
   },
   reminderCard: {
-    borderWidth: StyleSheet.hairlineWidth,
-    borderRadius: Radius.lg,
-    padding: 14,
-    gap: 10,
+    gap: Spacing.stack,
   },
   reminderHeader: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
+    gap: Spacing.two,
   },
   reminderTitleRow: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: Spacing.two,
+    flexShrink: 1,
+  },
+  reminderHeaderEnd: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: Spacing.two,
   },
   settingsBody: {
-    gap: 10,
-    paddingTop: 4,
+    gap: Spacing.stack,
   },
   settingRow: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    gap: Spacing.two,
+    gap: Spacing.three,
   },
   settingText: {
     flex: 1,
     gap: 2,
+    minWidth: 0,
   },
   filterGroup: {
-    gap: Spacing.two,
+    gap: Spacing.stack,
+  },
+  filterScroll: {
+    marginHorizontal: -Spacing.gutter,
   },
   chipRow: {
     flexDirection: 'row',
     flexWrap: 'wrap',
     gap: 6,
   },
-  chip: {
-    paddingVertical: 6,
-    paddingHorizontal: 11,
-    borderRadius: Radius.xs,
-    borderWidth: StyleSheet.hairlineWidth,
-  },
-  errorBanner: {
-    borderLeftWidth: 2,
-    borderRadius: Radius.xs,
-    paddingVertical: 8,
-    paddingHorizontal: 10,
+  scrollChipRow: {
+    flexDirection: 'row',
+    gap: 6,
+    paddingHorizontal: Spacing.gutter,
   },
   section: {
-    gap: 10,
+    gap: Spacing.stack,
   },
-  list: {
-    gap: 8,
-  },
-  row: {
-    borderWidth: StyleSheet.hairlineWidth,
-    borderRadius: Radius.lg,
-    padding: 14,
-    gap: 8,
-  },
-  rowBody: {
-    gap: Spacing.half,
-  },
-  rowHeader: {
+  countdownRow: {
     flexDirection: 'row',
     alignItems: 'center',
-    justifyContent: 'space-between',
     gap: Spacing.two,
   },
-  rowFooter: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-  },
-  remindBtn: {
-    alignSelf: 'flex-start',
+  remindPill: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 5,
-    borderWidth: StyleSheet.hairlineWidth,
-    borderRadius: Radius.xs,
-    paddingVertical: 5,
-    paddingHorizontal: 10,
+    borderRadius: Radius.pill,
+    paddingVertical: 6,
+    paddingHorizontal: 11,
   },
   disabled: {
     opacity: 0.6,

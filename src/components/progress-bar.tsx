@@ -14,11 +14,15 @@ type ProgressBarProps = {
   trailingLabel?: string;
 };
 
+/**
+ * Hairline track with a single ink fill. Labels sit above the track so the
+ * bar itself stays uncluttered and the numbers keep their tabular alignment.
+ */
 export function ProgressBar({
   value,
   max,
   color,
-  height = 4,
+  height = 6,
   label,
   trailingLabel,
 }: ProgressBarProps) {
@@ -31,14 +35,14 @@ export function ProgressBar({
       {label || trailingLabel ? (
         <View style={styles.meta}>
           {label ? (
-            <ThemedText variant="small" themeColor="textSecondary">
+            <ThemedText variant="small" themeColor="textSecondary" style={styles.flex1}>
               {label}
             </ThemedText>
           ) : (
-            <View />
+            <View style={styles.flex1} />
           )}
           {trailingLabel ? (
-            <ThemedText variant="code" themeColor="textMuted">
+            <ThemedText variant="smallBold" themeColor="text">
               {trailingLabel}
             </ThemedText>
           ) : null}
@@ -69,13 +73,16 @@ export function ProgressBar({
 
 const styles = StyleSheet.create({
   wrap: {
-    gap: 6,
+    gap: 7,
   },
   meta: {
     flexDirection: 'row',
-    alignItems: 'center',
+    alignItems: 'baseline',
     justifyContent: 'space-between',
     gap: 8,
+  },
+  flex1: {
+    flex: 1,
   },
   track: {
     width: '100%',

@@ -1,12 +1,13 @@
 import { router } from 'expo-router';
+import { Mail, TriangleAlert } from 'lucide-react-native';
 import { useState } from 'react';
-import { KeyboardAvoidingView, Platform, StyleSheet, View } from 'react-native';
+import { KeyboardAvoidingView, Platform, StyleSheet } from 'react-native';
 
 import { FormField, PrimaryButton } from '@/components/form-fields';
 import { ScreenContainer } from '@/components/screen-container';
+import { Notice } from '@/components/states';
 import { ThemedText } from '@/components/themed-text';
 import { Spacing } from '@/constants/theme';
-import { useTheme } from '@/hooks/use-theme';
 import { isSupabaseConfigured } from '@/lib/supabase';
 import { validateEmail } from '@/lib/validation';
 import { useAuthStore } from '@/store/auth';
@@ -16,7 +17,6 @@ export default function ResetPasswordScreen() {
   const busy = useAuthStore((state) => state.busy);
   const storeError = useAuthStore((state) => state.error);
   const clearError = useAuthStore((state) => state.clearError);
-  const theme = useTheme();
 
   const [email, setEmail] = useState('');
   const [touched, setTouched] = useState(false);
@@ -42,19 +42,18 @@ export default function ResetPasswordScreen() {
 
   if (!configured) {
     return (
-      <ScreenContainer title="Reset password" subtitle="CodeClimb">
-        <View
-          style={[
-            styles.notice,
-            { backgroundColor: theme.backgroundElement, borderColor: theme.border },
-          ]}
-        >
+      <ScreenContainer
+        eyebrow="CodeClimb"
+        title="Reset password"
+        subtitle="We'll email you a reset link"
+      >
+        <Notice tone="warning" icon={TriangleAlert}>
           <ThemedText variant="heading">Server not configured</ThemedText>
           <ThemedText variant="small" themeColor="textSecondary">
             Set EXPO_PUBLIC_SUPABASE_URL and EXPO_PUBLIC_SUPABASE_ANON_KEY in your .env file (see
             .env.example), then restart the dev server.
           </ThemedText>
-        </View>
+        </Notice>
         <PrimaryButton label="Back" variant="ghost" onPress={() => router.back()} />
       </ScreenContainer>
     );
@@ -62,13 +61,8 @@ export default function ResetPasswordScreen() {
 
   if (sent) {
     return (
-      <ScreenContainer title="Check your email" subtitle="Password reset">
-        <View
-          style={[
-            styles.notice,
-            { backgroundColor: theme.backgroundElement, borderColor: theme.border },
-          ]}
-        >
+      <ScreenContainer eyebrow="CodeClimb" title="Check your email" subtitle="Password reset">
+        <Notice tone="info" icon={Mail}>
           <ThemedText variant="default">
             If an account exists for{' '}
             <ThemedText variant="smallBold" themeColor="accent">
@@ -79,14 +73,18 @@ export default function ResetPasswordScreen() {
           <ThemedText variant="small" themeColor="textSecondary">
             Open the link on this device, then set a new password.
           </ThemedText>
-        </View>
+        </Notice>
         <PrimaryButton label="Back to sign in" onPress={() => router.replace('/login')} />
       </ScreenContainer>
     );
   }
 
   return (
-    <ScreenContainer title="Reset password" subtitle="We'll email you a reset link">
+    <ScreenContainer
+      eyebrow="CodeClimb"
+      title="Reset password"
+      subtitle="We'll email you a reset link"
+    >
       <KeyboardAvoidingView
         style={styles.form}
         behavior={Platform.OS === 'ios' ? 'padding' : undefined}
@@ -129,11 +127,5 @@ export default function ResetPasswordScreen() {
 const styles = StyleSheet.create({
   form: {
     gap: Spacing.three,
-  },
-  notice: {
-    gap: Spacing.two,
-    padding: Spacing.three,
-    borderRadius: 12,
-    borderWidth: StyleSheet.hairlineWidth,
   },
 });

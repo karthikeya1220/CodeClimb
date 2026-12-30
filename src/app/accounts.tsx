@@ -5,12 +5,14 @@ import { Pressable, StyleSheet, View } from 'react-native';
 import { Check, Pencil, Plug, Trash2, X } from 'lucide-react-native';
 
 import { FormField, PrimaryButton } from '@/components/form-fields';
+import { ListRow } from '@/components/list-row';
 import { PlatformBadge } from '@/components/platform-badge';
 import { ScreenContainer } from '@/components/screen-container';
 import { SectionHeader } from '@/components/section-header';
-import { ErrorState, LoadingState } from '@/components/states';
+import { Card } from '@/components/surface';
+import { ErrorState, LoadingState, Notice } from '@/components/states';
 import { ThemedText } from '@/components/themed-text';
-import { Radius, Spacing, withAlpha } from '@/constants/theme';
+import { Hairline, Radius, Spacing, withAlpha } from '@/constants/theme';
 import { useTheme } from '@/hooks/use-theme';
 import { validateUsername } from '@/lib/validation';
 import { useAuthStore } from '@/store/auth';
@@ -143,6 +145,7 @@ export default function AccountsScreen() {
 
   return (
     <ScreenContainer
+      eyebrow="Accounts"
       title="Linked accounts"
       subtitle={fromCache ? 'Offline — showing saved data' : 'Your coding platforms'}
       trailing={
@@ -152,61 +155,53 @@ export default function AccountsScreen() {
           accessibilityRole="button"
           style={({ pressed }) => [
             styles.closeButton,
-            { backgroundColor: theme.backgroundElement },
+            { backgroundColor: theme.backgroundElement, borderColor: theme.border },
             pressed && styles.pressed,
           ]}
         >
-          <X size={18} color={theme.text} strokeWidth={2.25} />
+          <X size={16} color={theme.textSecondary} strokeWidth={1.75} />
         </Pressable>
       }
     >
       {unsyncedCount > 0 ? (
-        <View
-          style={[
-            styles.banner,
-            { backgroundColor: withAlpha(theme.warning, 0.14), borderColor: theme.warning },
-          ]}
-        >
-          <ThemedText variant="small" style={{ color: theme.warning }}>
+        <Notice tone="warning">
+          <ThemedText variant="small" themeColor="warning">
             {unsyncedCount} change{unsyncedCount === 1 ? '' : 's'} waiting to sync
           </ThemedText>
-        </View>
+        </Notice>
       ) : null}
 
       {editing ? (
-        <View
-          style={[
-            styles.editor,
-            { backgroundColor: theme.backgroundElement, borderColor: theme.border },
-          ]}
-        >
+        <View style={styles.section}>
           <SectionHeader
             title={editId ? 'Edit username' : `Link ${platformLabel(editing)}`}
             subtitle="Format-checked only — not verified against the platform"
           />
-          <FormField
-            label={usernameLabel(editing)}
-            value={username}
-            onChangeText={(value) => {
-              setUsername(value);
-              setFieldError(null);
-            }}
-            error={fieldError}
-            autoCapitalize="none"
-            autoFocus
-            returnKeyType="done"
-            onSubmitEditing={() => void submit()}
-            placeholder={usernamePlaceholder(editing)}
-          />
-          {formError ? (
-            <ThemedText variant="small" themeColor="danger" accessibilityRole="alert">
-              {formError}
-            </ThemedText>
-          ) : null}
-          <View style={styles.editorActions}>
-            <PrimaryButton label="Save" onPress={() => void submit()} busy={busy} />
-            <PrimaryButton label="Cancel" variant="ghost" onPress={cancelEdit} disabled={busy} />
-          </View>
+          <Card>
+            <FormField
+              label={usernameLabel(editing)}
+              value={username}
+              onChangeText={(value) => {
+                setUsername(value);
+                setFieldError(null);
+              }}
+              error={fieldError}
+              autoCapitalize="none"
+              autoFocus
+              returnKeyType="done"
+              onSubmitEditing={() => void submit()}
+              placeholder={usernamePlaceholder(editing)}
+            />
+            {formError ? (
+              <ThemedText variant="small" themeColor="danger" accessibilityRole="alert">
+                {formError}
+              </ThemedText>
+            ) : null}
+            <View style={styles.editorActions}>
+              <PrimaryButton label="Save" onPress={() => void submit()} busy={busy} />
+              <PrimaryButton label="Cancel" variant="ghost" onPress={cancelEdit} disabled={busy} />
+            </View>
+          </Card>
         </View>
       ) : (
         <PrimaryButton label="Link a platform" onPress={startAdd} />
@@ -231,83 +226,81 @@ export default function AccountsScreen() {
             Nothing linked yet. Add a platform to show it on your profile.
           </ThemedText>
         ) : (
-          <View style={styles.list}>
-            {accounts.map((account) => {
+          <Card padded={false}>
+            {accounts.map((account, index) => {
               const statusMeta = STATUS_COPY[account.verificationStatus];
               const confirming = confirmDelete === account.id;
+              const statusColor =
+                statusMeta.tone === 'good'
+                  ? theme.success
+                  : statusMeta.tone === 'bad'
+                    ? theme.danger
+                    : theme.textMuted;
               return (
-                <View
+                <ListRow
                   key={account.id}
-                  style={[
-                    styles.accountRow,
-                    { backgroundColor: theme.backgroundElement, borderColor: theme.border },
-                  ]}
-                >
-                  <PlatformBadge platform={account.platform} />
-                  <View style={styles.accountMeta}>
-                    <ThemedText variant="smallBold">@{account.username}</ThemedText>
+                  divider={index > 0}
+                  leading={<PlatformBadge platform={account.platform} size="md" />}
+                  title={
+                    <ThemedText variant="heading" numberOfLines={1}>
+                      @{account.username}
+                    </ThemedText>
+                  }
+                  subtitle={
                     <View style={styles.statusRow}>
-                      <View
-                        style={[
-                          styles.statusDot,
-                          {
-                            backgroundColor:
-                              statusMeta.tone === 'good'
-                                ? theme.success
-                                : statusMeta.tone === 'bad'
-                                  ? theme.danger
-                                  : theme.textMuted,
-                          },
-                        ]}
-                      />
+                      <View style={[styles.statusDot, { backgroundColor: statusColor }]} />
                       <ThemedText variant="small" themeColor="textMuted">
                         {statusMeta.label}
                       </ThemedText>
                     </View>
-                  </View>
-                  <View style={styles.accountActions}>
-                    <IconButton
-                      label={`Edit ${platformLabel(account.platform)} username`}
-                      icon={<Pencil size={15} color={theme.textSecondary} strokeWidth={2.25} />}
-                      onPress={() => startEdit(account)}
-                      disabled={busy}
-                    />
-                    {confirming ? (
-                      <View style={styles.confirmRow}>
-                        <IconButton
-                          label={`Confirm disconnect ${account.username}`}
-                          icon={<Check size={15} color={theme.danger} strokeWidth={2.5} />}
-                          onPress={() => void disconnect(account)}
-                          disabled={busy}
-                          danger
-                        />
-                        <IconButton
-                          label="Cancel disconnect"
-                          icon={<X size={15} color={theme.textSecondary} strokeWidth={2.5} />}
-                          onPress={() => setConfirmDelete(null)}
-                          disabled={busy}
-                        />
-                      </View>
-                    ) : (
+                  }
+                  trailing={
+                    <View style={styles.accountActions}>
                       <IconButton
-                        label={`Disconnect ${account.username}`}
-                        icon={<Trash2 size={15} color={theme.textSecondary} strokeWidth={2.25} />}
-                        onPress={() => setConfirmDelete(account.id)}
+                        label={`Edit ${platformLabel(account.platform)} username`}
+                        icon={<Pencil size={15} color={theme.textSecondary} strokeWidth={2.25} />}
+                        onPress={() => startEdit(account)}
                         disabled={busy}
                       />
-                    )}
-                  </View>
-                </View>
+                      {confirming ? (
+                        <>
+                          <IconButton
+                            label={`Confirm disconnect ${account.username}`}
+                            icon={<Check size={15} color={theme.danger} strokeWidth={2.5} />}
+                            onPress={() => void disconnect(account)}
+                            disabled={busy}
+                            danger
+                          />
+                          <IconButton
+                            label="Cancel disconnect"
+                            icon={<X size={15} color={theme.textSecondary} strokeWidth={2.5} />}
+                            onPress={() => setConfirmDelete(null)}
+                            disabled={busy}
+                          />
+                        </>
+                      ) : (
+                        <IconButton
+                          label={`Disconnect ${account.username}`}
+                          icon={<Trash2 size={15} color={theme.textSecondary} strokeWidth={2.25} />}
+                          onPress={() => setConfirmDelete(account.id)}
+                          disabled={busy}
+                        />
+                      )}
+                    </View>
+                  }
+                />
               );
             })}
-          </View>
+          </Card>
         )}
       </View>
 
-      <ThemedText variant="small" themeColor="textMuted">
-        <Plug size={12} color={theme.textMuted} strokeWidth={2.25} /> Linking only stores your
-        username. Verification and stats sync arrive in a later release.
-      </ThemedText>
+      <View style={styles.footnote}>
+        <Plug size={13} color={theme.textMuted} strokeWidth={2.25} />
+        <ThemedText variant="small" themeColor="textMuted" style={styles.footnoteText}>
+          Linking only stores your username. Verification and stats sync arrive in a later release.
+        </ThemedText>
+      </View>
     </ScreenContainer>
   );
 }
@@ -338,7 +331,7 @@ function IconButton({
       style={({ pressed }) => [
         styles.iconButton,
         {
-          backgroundColor: danger ? withAlpha(theme.danger, 0.14) : theme.backgroundSelected,
+          backgroundColor: danger ? withAlpha(theme.danger, 0.12) : theme.backgroundSelected,
           opacity: disabled ? 0.4 : 1,
         },
         pressed && styles.pressed,
@@ -376,47 +369,19 @@ function usernamePlaceholder(platform: PlatformId): string {
 }
 
 const styles = StyleSheet.create({
-  banner: {
-    borderWidth: StyleSheet.hairlineWidth,
-    borderRadius: Radius.md,
-    paddingVertical: Spacing.two,
-    paddingHorizontal: Spacing.three,
-    alignItems: 'center',
-  },
   closeButton: {
     width: 34,
     height: 34,
     borderRadius: Radius.xs,
-    borderWidth: StyleSheet.hairlineWidth,
+    borderWidth: Hairline,
     alignItems: 'center',
     justifyContent: 'center',
   },
-  editor: {
-    gap: 12,
-    borderWidth: StyleSheet.hairlineWidth,
-    borderRadius: Radius.lg,
-    padding: 14,
+  section: {
+    gap: Spacing.stack,
   },
   editorActions: {
     gap: Spacing.two,
-  },
-  section: {
-    gap: 10,
-  },
-  list: {
-    gap: 8,
-  },
-  accountRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: Spacing.two,
-    borderWidth: StyleSheet.hairlineWidth,
-    borderRadius: Radius.md,
-    padding: 12,
-  },
-  accountMeta: {
-    flex: 1,
-    gap: 2,
   },
   statusRow: {
     flexDirection: 'row',
@@ -433,16 +398,20 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     gap: 6,
   },
-  confirmRow: {
-    flexDirection: 'row',
-    gap: 6,
-  },
   iconButton: {
     width: 32,
     height: 32,
-    borderRadius: Radius.xs,
+    borderRadius: Radius.pill,
     alignItems: 'center',
     justifyContent: 'center',
+  },
+  footnote: {
+    flexDirection: 'row',
+    alignItems: 'flex-start',
+    gap: Spacing.two,
+  },
+  footnoteText: {
+    flex: 1,
   },
   pressed: {
     opacity: 0.7,

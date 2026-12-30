@@ -4,10 +4,11 @@ import type { AppSettings, ThemePreference } from '@/types';
 
 /**
  * Defaults used on first launch and for any key that fails to read back.
- * `themePreference: 'dark'` makes the app dark-first regardless of the OS.
+ * `themePreference: 'light'` makes the app light-first regardless of the OS;
+ * users can still pick Dark or follow the system in Profile → Appearance.
  */
 export const DEFAULT_SETTINGS: AppSettings = {
-  themePreference: 'dark',
+  themePreference: 'light',
   dailyGoal: 3,
   remindUpsolve: true,
 };
