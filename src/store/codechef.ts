@@ -33,6 +33,8 @@ type CodeChefState = {
   snapshot: CodeChefSnapshot | null;
   status: CodeChefStatus;
   syncing: boolean;
+  /** True when the visible snapshot was hydrated from SQLite (not freshly saved). */
+  fromCache: boolean;
   error: string | null;
   errorKind: CodeChefErrorKind | null;
 
@@ -58,6 +60,7 @@ export function createCodeChefStore(deps: CodeChefApiDeps = DEFAULT_DEPS) {
     snapshot: null,
     status: 'idle',
     syncing: false,
+    fromCache: false,
     error: null,
     errorKind: null,
 
@@ -92,6 +95,7 @@ export function createCodeChefStore(deps: CodeChefApiDeps = DEFAULT_DEPS) {
             usernameKey,
             snapshot: cached,
             status: 'ready',
+            fromCache: true,
             error: null,
             errorKind: null,
           });
@@ -100,6 +104,7 @@ export function createCodeChefStore(deps: CodeChefApiDeps = DEFAULT_DEPS) {
             usernameKey,
             snapshot: null,
             status: 'idle',
+            fromCache: false,
             error: null,
             errorKind: null,
           });
@@ -199,6 +204,7 @@ export function createCodeChefStore(deps: CodeChefApiDeps = DEFAULT_DEPS) {
         snapshot,
         status: 'ready',
         syncing: false,
+        fromCache: false,
         error: null,
         errorKind: null,
       });
@@ -213,6 +219,7 @@ export function createCodeChefStore(deps: CodeChefApiDeps = DEFAULT_DEPS) {
         snapshot: null,
         status: 'idle',
         syncing: false,
+        fromCache: false,
         error: null,
         errorKind: null,
       });
@@ -225,6 +232,7 @@ export function createCodeChefStore(deps: CodeChefApiDeps = DEFAULT_DEPS) {
         snapshot: null,
         status: 'idle',
         syncing: false,
+        fromCache: false,
         error: null,
         errorKind: null,
       });

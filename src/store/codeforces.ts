@@ -13,7 +13,11 @@ import {
   type RawCodeforcesSubmission,
   type RawCodeforcesUser,
 } from '@/platforms/codeforces/api';
-import { loadCodeforcesSnapshot, saveCodeforcesSnapshot } from '@/platforms/codeforces/cache';
+import {
+  clearCodeforcesCache,
+  loadCodeforcesSnapshot,
+  saveCodeforcesSnapshot,
+} from '@/platforms/codeforces/cache';
 import { buildCodeforcesSnapshot } from '@/platforms/codeforces/normalize';
 import type { CodeforcesErrorKind, CodeforcesSnapshot } from '@/platforms/types';
 
@@ -71,6 +75,9 @@ type CodeforcesState = {
    * Never erases cached data on failure.
    */
   sync: (db: AppDatabase, userId: string, handle: string) => Promise<boolean>;
+
+  /** Clears cached SQLite row for a disconnected handle and resets memory. */
+  clearCache: (db: AppDatabase, userId: string, handle?: string) => Promise<void>;
 
   /** Clears in-memory state (e.g. on sign-out or handle disconnect). */
   reset: () => void;
@@ -274,6 +281,20 @@ export function createCodeforcesStore(deps: CodeforcesApiDeps = DEFAULT_DEPS) {
         });
         return false;
       }
+    },
+
+    clearCache: async (db, userId, handle) => {
+      syncEpoch += 1;
+      await clearCodeforcesCache(db, userId, handle);
+      set({
+        handleKey: null,
+        snapshot: null,
+        status: 'idle',
+        syncing: false,
+        fromCache: false,
+        error: null,
+        errorKind: null,
+      });
     },
 
     reset: () => {

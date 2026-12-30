@@ -15,6 +15,7 @@ import { useTheme } from '@/hooks/use-theme';
 import { validateUsername } from '@/lib/validation';
 import { useAuthStore } from '@/store/auth';
 import { useCodeChefStore } from '@/store/codechef';
+import { useCodeforcesStore } from '@/store/codeforces';
 import { useDataStore } from '@/store/data';
 import { useLeetCodeStore } from '@/store/leetcode';
 import type { PlatformAccount, PlatformId, VerificationStatus } from '@/types';
@@ -44,6 +45,7 @@ export default function AccountsScreen() {
   const load = useDataStore((state) => state.load);
   const saveAccount = useDataStore((state) => state.saveAccount);
   const disconnectAccount = useDataStore((state) => state.disconnectAccount);
+  const clearCodeforcesCache = useCodeforcesStore((state) => state.clearCache);
   const clearLeetCodeCache = useLeetCodeStore((state) => state.clearCache);
   const clearCodeChefCache = useCodeChefStore((state) => state.clearCache);
 
@@ -124,7 +126,9 @@ export default function AccountsScreen() {
     setFormError(null);
     try {
       await disconnectAccount(db, authUser.id, account.id);
-      if (account.platform === 'leetcode') {
+      if (account.platform === 'codeforces') {
+        await clearCodeforcesCache(db, authUser.id, account.username);
+      } else if (account.platform === 'leetcode') {
         await clearLeetCodeCache(db, authUser.id, account.username);
       } else if (account.platform === 'codechef') {
         await clearCodeChefCache(db, authUser.id, account.username);

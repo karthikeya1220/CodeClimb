@@ -218,4 +218,25 @@ describe('reminders store', () => {
     // Original 60m reminder remains intact.
     expect(store.getState().reminders['codeforces:2306']?.leadMinutes).toBe(60);
   });
+
+  it('does not wipe scheduled reminders when a refreshed snapshot is empty', async () => {
+    const db = createFakeDb();
+    const scheduler = makeFakeScheduler('granted');
+    const store = createRemindersStore({ scheduler, nowMs: () => NOW_MS });
+
+    await store.getState().updateSettings(db, { enabled: true });
+    await store.getState().scheduleReminder(db, makeContest({ id: 'keep-me' }));
+
+    await store.getState().reconcileWithContests(db, {
+      codeforces: {
+        platform: 'codeforces',
+        source: 'official_api',
+        fetchedAt: NOW_ISO,
+        contests: [],
+      },
+    });
+
+    expect(store.getState().reminders['codeforces:keep-me']).toBeDefined();
+    expect(scheduler.cancel).not.toHaveBeenCalled();
+  });
 });

@@ -145,4 +145,18 @@ describe('codeforces store', () => {
     expect(store.getState().syncing).toBe(false);
     expect(db._rows.codeforces.size).toBe(0);
   });
+
+  it('clears only the disconnected handle cache entry on clearCache()', async () => {
+    const db = createFakeDb();
+    const store = createCodeforcesStore(makeDeps());
+
+    await store.getState().sync(db, 'user-1', 'alice');
+    await store.getState().sync(db, 'user-2', 'alice');
+    expect(db._rows.codeforces.size).toBe(2);
+
+    await store.getState().clearCache(db, 'user-1', 'Alice');
+    expect(store.getState().snapshot).toBeNull();
+    expect(db._rows.codeforces.size).toBe(1);
+    expect(db._rows.codeforces.has('user-2|alice')).toBe(true);
+  });
 });

@@ -15,10 +15,12 @@ describe('codechef store', () => {
     ).toBe(true);
     expect(store1.getState().snapshot?.ownershipVerified).toBe(false);
     expect(store1.getState().snapshot?.source).toBe('manual');
+    expect(store1.getState().fromCache).toBe(false);
 
     const store2 = createCodeChefStore();
     await store2.getState().hydrate(db, 'user-1', 'alice_cc');
     expect(store2.getState().status).toBe('ready');
+    expect(store2.getState().fromCache).toBe(true);
     expect(store2.getState().snapshot?.rating).toBe(1650);
 
     const otherUser = createCodeChefStore();

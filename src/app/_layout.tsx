@@ -111,6 +111,7 @@ function AppShell() {
   const lcSnapshot = useLeetCodeStore((state) => state.snapshot);
   const lcFromCache = useLeetCodeStore((state) => state.fromCache);
   const ccSnapshot = useCodeChefStore((state) => state.snapshot);
+  const ccFromCache = useCodeChefStore((state) => state.fromCache);
 
   const hydrateReminders = useRemindersStore((state) => state.hydrate);
 
@@ -159,8 +160,10 @@ function AppShell() {
   // 4. Wipe in-memory server data on sign-out (SQLite rows stay keyed per
   //    user, so the next account can never see them).
   useEffect(() => {
-    if (authStatus === 'unauthenticated' && dataStatus !== 'idle') {
-      resetData();
+    if (authStatus === 'unauthenticated') {
+      if (dataStatus !== 'idle') {
+        resetData();
+      }
       resetCodeforces();
       resetLeetCode();
       resetCodeChef();
@@ -222,14 +225,14 @@ function AppShell() {
   }, [signedIn, authUser, lcSnapshot, lcFromCache, db]);
 
   useEffect(() => {
-    if (signedIn && authUser && ccSnapshot) {
+    if (signedIn && authUser && ccSnapshot && !ccFromCache) {
       void recordProgressSnapshot(db, authUser.id, 'codechef', {
         totalSolved: ccSnapshot.totalSolved,
         rating: ccSnapshot.rating,
         contests: null,
       });
     }
-  }, [signedIn, authUser, ccSnapshot, db]);
+  }, [signedIn, authUser, ccSnapshot, ccFromCache, db]);
 
   // 5. Retry queued offline edits when connectivity returns…
   const unsyncedCount = useDataStore((state) => state.unsyncedCount);

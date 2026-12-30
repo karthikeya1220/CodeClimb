@@ -45,6 +45,19 @@ export async function loadCodeforcesSnapshot(
   }
 }
 
-export async function clearCodeforcesCache(db: AppDatabase, userId: string): Promise<void> {
+export async function clearCodeforcesCache(
+  db: AppDatabase,
+  userId: string,
+  handle?: string,
+): Promise<void> {
+  if (handle) {
+    const handleKey = handle.trim().toLowerCase();
+    await db.runAsync(
+      'DELETE FROM codeforces_cache WHERE user_id = ? AND handle_key = ?',
+      userId,
+      handleKey,
+    );
+    return;
+  }
   await db.runAsync('DELETE FROM codeforces_cache WHERE user_id = ?', userId);
 }

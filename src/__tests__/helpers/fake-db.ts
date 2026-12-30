@@ -108,6 +108,12 @@ export function createFakeDb(): FakeDb {
         return { lastInsertRowId: 0, changes: 1 };
       }
 
+      if (sql.includes('DELETE FROM codeforces_cache WHERE user_id = ? AND handle_key = ?')) {
+        const [userId, handleKey] = params as [string, string];
+        const deleted = codeforces.delete(cacheKey(userId, handleKey));
+        return { lastInsertRowId: 0, changes: deleted ? 1 : 0 };
+      }
+
       if (sql.includes('DELETE FROM codeforces_cache WHERE user_id = ?')) {
         const [userId] = params as [string];
         let changes = 0;

@@ -282,8 +282,9 @@ export function createRemindersStore(deps: RemindersStoreDeps) {
       const current = Object.values(get().reminders);
       for (const reminder of current) {
         const snapshot = snapshots[reminder.platform];
-        // Only reconcile platforms that were actually refreshed.
-        if (!snapshot) continue;
+        // Only reconcile against a non-empty, authoritative refreshed feed so a
+        // transiently empty response never wipes out scheduled user reminders.
+        if (!snapshot || snapshot.contests.length === 0) continue;
 
         const match = snapshot.contests.find((c) => c.id === reminder.contestId);
         if (!match) {
