@@ -12,7 +12,7 @@ import { ProgressBar } from '@/components/progress-bar';
 import { ScreenContainer } from '@/components/screen-container';
 import { SectionHeader } from '@/components/section-header';
 import { ThemedText } from '@/components/themed-text';
-import { Radius, Spacing, withAlpha } from '@/constants/theme';
+import { Radius } from '@/constants/theme';
 import { HOME_SUMMARY_FIXTURE } from '@/fixtures/home';
 import { useTheme } from '@/hooks/use-theme';
 import { buildUnifiedDashboard, type PlatformFreshness } from '@/platforms/summary';
@@ -23,19 +23,19 @@ import { useLeetCodeStore } from '@/store/leetcode';
 import type { HomeSummary, MissionTask } from '@/types';
 
 const FRESHNESS_LABEL: Record<PlatformFreshness, string> = {
-  not_linked: 'Not linked',
-  empty: 'Not synced',
+  not_linked: 'Unlinked',
+  empty: 'Pending',
   fresh: 'Fresh',
   cached: 'Cached',
-  error: 'Refresh failed',
+  error: 'Error',
   manual: 'Manual',
 };
 
 function formatDate(date: Date): string {
   return date.toLocaleDateString(undefined, {
-    weekday: 'long',
+    weekday: 'short',
     day: 'numeric',
-    month: 'long',
+    month: 'short',
   });
 }
 
@@ -49,13 +49,6 @@ function formatShortTime(iso: string | null): string {
     hour: '2-digit',
     minute: '2-digit',
   });
-}
-
-function greeting(date: Date): string {
-  const hour = date.getHours();
-  if (hour < 12) return 'Good morning';
-  if (hour < 17) return 'Good afternoon';
-  return 'Good evening';
 }
 
 export default function HomeScreen() {
@@ -115,144 +108,154 @@ export default function HomeScreen() {
   const showLeetCodeBreakdown = lcRow?.linked && lcSnapshot !== null && lcSnapshot.solved.total > 0;
 
   return (
-    <ScreenContainer title={greeting(now)} subtitle={subtitle}>
-      {/* A. Overview */}
+    <ScreenContainer
+      title="Overview"
+      subtitle={subtitle}
+      trailing={
+        <Pressable
+          onPress={() => router.push('/accounts')}
+          accessibilityRole="button"
+          style={({ pressed }) => [
+            styles.manageBtn,
+            { backgroundColor: theme.backgroundElement, borderColor: theme.border },
+            pressed && styles.pressed,
+          ]}
+        >
+          <ThemedText variant="smallBold" themeColor="textSecondary">
+            {summary.linkedCount}/{summary.totalPlatforms} linked
+          </ThemedText>
+        </Pressable>
+      }
+    >
+      {/* Quiet horizontal status strip */}
+      <View
+        style={[
+          styles.statusStrip,
+          { backgroundColor: theme.backgroundElement, borderColor: theme.border },
+        ]}
+      >
+        {summary.platforms.map((row, index) => {
+          const toneColor =
+            row.freshness === 'fresh'
+              ? theme.success
+              : row.freshness === 'error'
+                ? theme.danger
+                : row.freshness === 'cached'
+                  ? theme.warning
+                  : row.freshness === 'manual'
+                    ? theme.accent
+                    : theme.textMuted;
+          return (
+            <View
+              key={row.platform}
+              style={[
+                styles.statusCell,
+                index > 0 && [styles.statusDivider, { borderLeftColor: theme.border }],
+              ]}
+            >
+              <PlatformBadge platform={row.platform} size="sm" />
+              <ThemedText variant="smallBold" style={{ color: toneColor }}>
+                {FRESHNESS_LABEL[row.freshness]}
+              </ThemedText>
+            </View>
+          );
+        })}
+      </View>
+
+      {/* Platforms */}
       <View style={styles.section}>
         <SectionHeader
-          title="Overview"
-          subtitle={`${summary.linkedCount} of ${summary.totalPlatforms} platforms linked`}
+          title="Platforms"
+          subtitle="Ratings and solved counts kept separate per judge"
         />
-        <View style={card}>
-          <View style={styles.overviewHeader}>
-            <ThemedText variant="small" themeColor="textSecondary" style={styles.flex1}>
-              Ratings and solved counts are kept separate per platform so metrics stay accurate.
-            </ThemedText>
-            <Pressable
-              onPress={() => router.push('/accounts')}
-              accessibilityRole="button"
-              style={({ pressed }) => [styles.manageLink, pressed && styles.pressed]}
-            >
-              <ThemedText variant="smallBold" themeColor="accent">
-                Manage
-              </ThemedText>
-            </Pressable>
-          </View>
-          <View style={styles.overviewRow}>
-            {summary.platforms.map((row) => {
-              const toneColor =
-                row.freshness === 'fresh'
-                  ? theme.success
-                  : row.freshness === 'error'
-                    ? theme.danger
-                    : row.freshness === 'cached'
-                      ? theme.warning
-                      : row.freshness === 'manual'
-                        ? theme.accent
-                        : theme.textMuted;
-              return (
-                <View key={row.platform} style={styles.overviewItem}>
-                  <PlatformBadge platform={row.platform} size="sm" />
-                  <ThemedText variant="smallBold" style={{ color: toneColor }}>
-                    {FRESHNESS_LABEL[row.freshness]}
-                  </ThemedText>
-                </View>
-              );
-            })}
-          </View>
+        <View style={styles.stack}>
+          <CodeforcesCard compact />
+          <LeetCodeCard compact />
+          <CodeChefCard compact />
         </View>
       </View>
 
-      {/* B. Individual Platform Statistics */}
-      <View style={styles.section}>
-        <SectionHeader
-          title="Platform statistics"
-          subtitle="Live, cached, and manual data labeled per judge"
-        />
-        <CodeforcesCard compact />
-        <LeetCodeCard compact />
-        <CodeChefCard compact />
-      </View>
-
-      {/* C. Difficulty Breakdown (LeetCode only — compatible scale) */}
+      {/* LeetCode difficulty breakdown */}
       {showLeetCodeBreakdown && lcSnapshot ? (
         <View style={styles.section}>
           <SectionHeader
-            title="LeetCode difficulty breakdown"
-            subtitle={`${lcSnapshot.solved.total} solved · kept separate from other judges`}
+            title="LeetCode breakdown"
+            trailing={
+              <ThemedText variant="code" themeColor="textMuted">
+                {lcSnapshot.solved.total} solved
+              </ThemedText>
+            }
           />
           <View style={card}>
             <ProgressBar
               value={lcSnapshot.solved.easy}
               max={Math.max(lcSnapshot.solved.total, 1)}
               color={theme.success}
-              height={6}
-              label={`Easy: ${lcSnapshot.solved.easy}`}
+              height={4}
+              label="Easy"
+              trailingLabel={String(lcSnapshot.solved.easy)}
             />
-            <View style={styles.spacer}>
-              <ProgressBar
-                value={lcSnapshot.solved.medium}
-                max={Math.max(lcSnapshot.solved.total, 1)}
-                color={theme.warning}
-                height={6}
-                label={`Medium: ${lcSnapshot.solved.medium}`}
-              />
-            </View>
-            <View style={styles.spacer}>
-              <ProgressBar
-                value={lcSnapshot.solved.hard}
-                max={Math.max(lcSnapshot.solved.total, 1)}
-                color={theme.danger}
-                height={6}
-                label={`Hard: ${lcSnapshot.solved.hard}`}
-              />
-            </View>
+            <ProgressBar
+              value={lcSnapshot.solved.medium}
+              max={Math.max(lcSnapshot.solved.total, 1)}
+              color={theme.warning}
+              height={4}
+              label="Medium"
+              trailingLabel={String(lcSnapshot.solved.medium)}
+            />
+            <ProgressBar
+              value={lcSnapshot.solved.hard}
+              max={Math.max(lcSnapshot.solved.total, 1)}
+              color={theme.danger}
+              height={4}
+              label="Hard"
+              trailingLabel={String(lcSnapshot.solved.hard)}
+            />
           </View>
         </View>
       ) : null}
 
-      {/* D. Recent Activity */}
+      {/* Recent Activity */}
       <View style={styles.section}>
         <SectionHeader
           title="Recent activity"
-          subtitle="Accepted submissions where available (no fabricated CodeChef feed)"
+          subtitle="Accepted submissions across synced feeds"
         />
         {summary.recentActivity.length === 0 ? (
           <View style={card}>
-            <ThemedText variant="small" themeColor="textSecondary">
-              No synced submissions yet. Link and refresh Codeforces or LeetCode to see recent
-              accepted problems here.
+            <ThemedText variant="small" themeColor="textMuted">
+              Sync Codeforces or LeetCode to populate recent accepted problems.
             </ThemedText>
           </View>
         ) : (
-          <View style={card}>
+          <View style={[card, styles.listCard]}>
             {summary.recentActivity.map((item, index) => (
               <Pressable
                 key={item.id}
                 disabled={!item.url}
                 onPress={() => {
-                  if (item.url) {
-                    void Linking.openURL(item.url);
-                  }
+                  if (item.url) void Linking.openURL(item.url);
                 }}
                 accessibilityRole={item.url ? 'link' : 'text'}
                 style={({ pressed }) => [
-                  styles.activityRow,
-                  index > 0 && [styles.divider, { borderTopColor: theme.border }],
+                  styles.listRow,
+                  index > 0 && [styles.rowDivider, { borderTopColor: theme.border }],
                   pressed && item.url && styles.pressed,
                 ]}
               >
-                <PlatformBadge platform={item.platform} size="sm" />
-                <View style={styles.taskBody}>
-                  <ThemedText variant="smallBold" numberOfLines={1}>
+                <View style={styles.rowContent}>
+                  <ThemedText variant="heading" numberOfLines={1}>
                     {item.title}
                   </ThemedText>
-                  <ThemedText variant="small" themeColor="textMuted">
-                    {formatShortTime(item.submittedAt)}
-                    {item.meta ? ` · ${item.meta}` : ''}
-                  </ThemedText>
+                  <View style={styles.metaLine}>
+                    <PlatformBadge platform={item.platform} size="sm" />
+                    <ThemedText variant="code" themeColor="textMuted">
+                      {formatShortTime(item.submittedAt)}
+                    </ThemedText>
+                  </View>
                 </View>
                 {item.url ? (
-                  <ExternalLink size={14} color={theme.textMuted} strokeWidth={2.25} />
+                  <ExternalLink size={14} color={theme.textMuted} strokeWidth={1.75} />
                 ) : null}
               </Pressable>
             ))}
@@ -260,47 +263,43 @@ export default function HomeScreen() {
         )}
       </View>
 
-      {/* E. Data Freshness */}
+      {/* Data Freshness */}
       <View style={styles.section}>
-        <SectionHeader title="Data freshness" subtitle="Last successful update per platform" />
-        <View style={card}>
+        <SectionHeader title="Freshness" />
+        <View style={[card, styles.listCard]}>
           {summary.platforms.map((row, index) => (
             <View
               key={row.platform}
               style={[
                 styles.freshnessRow,
-                index > 0 && [styles.divider, { borderTopColor: theme.border }],
+                index > 0 && [styles.rowDivider, { borderTopColor: theme.border }],
               ]}
             >
               <PlatformBadge platform={row.platform} size="sm" />
-              <View style={styles.freshnessMeta}>
-                <ThemedText variant="smallBold">{FRESHNESS_LABEL[row.freshness]}</ThemedText>
-                <ThemedText variant="small" themeColor="textMuted">
-                  {row.lastUpdatedAt ? formatShortTime(row.lastUpdatedAt) : 'No data yet'}
-                </ThemedText>
-              </View>
+              <ThemedText variant="code" themeColor="textMuted">
+                {FRESHNESS_LABEL[row.freshness]} ·{' '}
+                {row.lastUpdatedAt ? formatShortTime(row.lastUpdatedAt) : '—'}
+              </ThemedText>
             </View>
           ))}
         </View>
       </View>
 
-      {/* Sample daily mission checklist from Task 001 (clearly labeled) */}
       {missionQuery.data ? <SampleMissionSection summary={missionQuery.data} /> : null}
 
       <View style={styles.section}>
-        <SectionHeader title="Upcoming contest" />
-        <View style={[card, styles.contestCard]}>
-          <View style={[styles.iconChip, { backgroundColor: withAlpha(theme.accent, 0.15) }]}>
-            <Trophy size={18} color={theme.accent} strokeWidth={2.25} />
-          </View>
-          <View style={styles.contestBody}>
-            <ThemedText variant="heading">No contests synced yet</ThemedText>
-            <ThemedText variant="small" themeColor="textSecondary">
-              Contest schedules will appear here once the contest feed is connected in a later
-              milestone.
-            </ThemedText>
-          </View>
-        </View>
+        <SectionHeader title="Contests" />
+        <Pressable
+          onPress={() => router.push('/contests')}
+          accessibilityRole="button"
+          style={({ pressed }) => [card, styles.contestRow, pressed && styles.pressed]}
+        >
+          <Trophy size={16} color={theme.textSecondary} strokeWidth={1.75} />
+          <ThemedText variant="small" themeColor="textSecondary" style={styles.flex1}>
+            Open the live contest calendar and local reminders
+          </ThemedText>
+          <ExternalLink size={14} color={theme.textMuted} strokeWidth={1.75} />
+        </Pressable>
       </View>
     </ScreenContainer>
   );
@@ -318,17 +317,17 @@ function SampleMissionSection({ summary }: { summary: HomeSummary }) {
   return (
     <View style={styles.section}>
       <SectionHeader
-        title="Today’s mission (sample data)"
-        subtitle={`${doneCount} of ${summary.mission.length} completed`}
-      />
-      <ProgressBar
-        value={doneCount}
-        max={summary.mission.length}
-        trailingLabel={`${Math.round((doneCount / Math.max(summary.mission.length, 1)) * 100)}%`}
+        title="Daily checklist (sample)"
+        trailing={
+          <ThemedText variant="code" themeColor="textMuted">
+            {doneCount}/{summary.mission.length}
+          </ThemedText>
+        }
       />
       <View
         style={[
           styles.card,
+          styles.listCard,
           { backgroundColor: theme.backgroundElement, borderColor: theme.border },
         ]}
       >
@@ -342,21 +341,24 @@ function SampleMissionSection({ summary }: { summary: HomeSummary }) {
               accessibilityState={{ checked: done }}
               style={({ pressed }) => [
                 styles.taskRow,
-                index > 0 && [styles.divider, { borderTopColor: theme.border }],
+                index > 0 && [styles.rowDivider, { borderTopColor: theme.border }],
                 pressed && styles.pressed,
               ]}
             >
               {done ? (
-                <CircleCheck size={20} color={theme.success} strokeWidth={2.25} />
+                <CircleCheck size={17} color={theme.success} strokeWidth={1.75} />
               ) : (
-                <Circle size={20} color={theme.textMuted} strokeWidth={2} />
+                <Circle size={17} color={theme.textMuted} strokeWidth={1.5} />
               )}
-              <View style={styles.taskBody}>
-                <ThemedText variant="heading" style={done && styles.struck}>
+              <View style={styles.rowContent}>
+                <ThemedText
+                  variant="default"
+                  style={done && { textDecorationLine: 'line-through', color: theme.textMuted }}
+                >
                   {task.title}
                 </ThemedText>
-                <ThemedText variant="small" themeColor="textSecondary">
-                  {task.detail} · {task.minutes} min
+                <ThemedText variant="small" themeColor="textMuted">
+                  {task.detail} · {task.minutes}m
                 </ThemedText>
               </View>
             </Pressable>
@@ -373,89 +375,85 @@ function isDone(task: MissionTask, overrides: Record<string, boolean>): boolean 
 
 const styles = StyleSheet.create({
   section: {
-    gap: Spacing.three,
+    gap: 10,
+  },
+  stack: {
+    gap: 10,
+  },
+  manageBtn: {
+    borderWidth: StyleSheet.hairlineWidth,
+    borderRadius: Radius.xs,
+    paddingVertical: 5,
+    paddingHorizontal: 10,
+  },
+  statusStrip: {
+    flexDirection: 'row',
+    borderWidth: StyleSheet.hairlineWidth,
+    borderRadius: Radius.lg,
+    overflow: 'hidden',
+  },
+  statusCell: {
+    flex: 1,
+    paddingVertical: 11,
+    paddingHorizontal: 10,
+    gap: 3,
+    alignItems: 'flex-start',
+  },
+  statusDivider: {
+    borderLeftWidth: StyleSheet.hairlineWidth,
   },
   card: {
     borderWidth: StyleSheet.hairlineWidth,
     borderRadius: Radius.lg,
-    overflow: 'hidden',
-    padding: Spacing.three,
-    gap: Spacing.two,
+    padding: 14,
+    gap: 12,
   },
-  overviewHeader: {
+  listCard: {
+    paddingVertical: 4,
+    paddingHorizontal: 14,
+    gap: 0,
+  },
+  listRow: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    gap: Spacing.two,
+    gap: 10,
+    paddingVertical: 11,
   },
-  overviewRow: {
-    flexDirection: 'row',
-    gap: Spacing.two,
-  },
-  overviewItem: {
-    flex: 1,
-    gap: Spacing.one,
-    alignItems: 'flex-start',
-  },
-  manageLink: {
-    paddingVertical: Spacing.one,
-    paddingHorizontal: Spacing.two,
-  },
-  flex1: {
-    flex: 1,
-  },
-  spacer: {
-    marginTop: Spacing.one,
-  },
-  divider: {
+  rowDivider: {
     borderTopWidth: StyleSheet.hairlineWidth,
-    marginTop: Spacing.two,
-    paddingTop: Spacing.two,
   },
-  activityRow: {
+  rowContent: {
+    flex: 1,
+    gap: 3,
+  },
+  metaLine: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: Spacing.two,
+    gap: 10,
   },
   freshnessRow: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    gap: Spacing.two,
-  },
-  freshnessMeta: {
-    alignItems: 'flex-end',
-    gap: 2,
+    paddingVertical: 10,
   },
   taskRow: {
     flexDirection: 'row',
     alignItems: 'flex-start',
-    gap: Spacing.two,
+    gap: 10,
+    paddingVertical: 11,
   },
-  taskBody: {
+  contestRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+    paddingVertical: 12,
+  },
+  flex1: {
     flex: 1,
-    gap: 2,
-  },
-  struck: {
-    textDecorationLine: 'line-through',
   },
   pressed: {
-    opacity: 0.65,
-  },
-  contestCard: {
-    flexDirection: 'row',
-    alignItems: 'flex-start',
-    gap: Spacing.three,
-  },
-  iconChip: {
-    width: 36,
-    height: 36,
-    borderRadius: Radius.sm,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  contestBody: {
-    flex: 1,
-    gap: Spacing.half,
+    opacity: 0.72,
   },
 });

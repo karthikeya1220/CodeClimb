@@ -1,6 +1,6 @@
 import { Tabs } from 'expo-router';
-import { Code, House, RefreshCw, Trophy, User } from 'lucide-react-native';
-import { StyleSheet } from 'react-native';
+import { Code2, House, RefreshCw, Trophy, User } from 'lucide-react-native';
+import { Platform, StyleSheet } from 'react-native';
 
 import { useTheme } from '@/hooks/use-theme';
 
@@ -12,12 +12,14 @@ export default function TabsLayout() {
       screenOptions={{
         headerShown: false,
         tabBarHideOnKeyboard: true,
-        tabBarActiveTintColor: theme.accent,
+        tabBarActiveTintColor: theme.text,
         tabBarInactiveTintColor: theme.textMuted,
         tabBarStyle: {
           backgroundColor: theme.background,
           borderTopColor: theme.border,
           borderTopWidth: StyleSheet.hairlineWidth,
+          paddingTop: 6,
+          height: Platform.select({ ios: 82, android: 62, web: 62 }),
         },
         tabBarLabelStyle: styles.label,
       }}
@@ -26,29 +28,35 @@ export default function TabsLayout() {
         name="index"
         options={{
           title: 'Home',
-          tabBarIcon: ({ color, size }) => <House size={size} color={color} strokeWidth={2.25} />,
+          tabBarIcon: ({ color, focused }) => (
+            <House size={20} color={color} strokeWidth={focused ? 2 : 1.6} />
+          ),
         }}
       />
       <Tabs.Screen
         name="practice"
         options={{
           title: 'Practice',
-          tabBarIcon: ({ color, size }) => <Code size={size} color={color} strokeWidth={2.25} />,
+          tabBarIcon: ({ color, focused }) => (
+            <Code2 size={20} color={color} strokeWidth={focused ? 2 : 1.6} />
+          ),
         }}
       />
       <Tabs.Screen
         name="contests"
         options={{
           title: 'Contests',
-          tabBarIcon: ({ color, size }) => <Trophy size={size} color={color} strokeWidth={2.25} />,
+          tabBarIcon: ({ color, focused }) => (
+            <Trophy size={20} color={color} strokeWidth={focused ? 2 : 1.6} />
+          ),
         }}
       />
       <Tabs.Screen
         name="upsolve"
         options={{
           title: 'Upsolve',
-          tabBarIcon: ({ color, size }) => (
-            <RefreshCw size={size} color={color} strokeWidth={2.25} />
+          tabBarIcon: ({ color, focused }) => (
+            <RefreshCw size={20} color={color} strokeWidth={focused ? 2 : 1.6} />
           ),
         }}
       />
@@ -56,7 +64,9 @@ export default function TabsLayout() {
         name="profile"
         options={{
           title: 'Profile',
-          tabBarIcon: ({ color, size }) => <User size={size} color={color} strokeWidth={2.25} />,
+          tabBarIcon: ({ color, focused }) => (
+            <User size={20} color={color} strokeWidth={focused ? 2 : 1.6} />
+          ),
         }}
       />
     </Tabs>
@@ -66,6 +76,7 @@ export default function TabsLayout() {
 const styles = StyleSheet.create({
   label: {
     fontSize: 11,
-    fontWeight: '600',
+    fontWeight: '500',
+    marginTop: 2,
   },
 });

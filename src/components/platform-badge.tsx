@@ -2,11 +2,11 @@ import { StyleSheet, View } from 'react-native';
 
 import { ThemedText } from './themed-text';
 
-import { Radius, Spacing, withAlpha } from '@/constants/theme';
+import { Spacing } from '@/constants/theme';
 import { useTheme } from '@/hooks/use-theme';
 import type { PlatformId } from '@/types';
 
-export const PLATFORM_LABEL: Record<PlatformId, string> = {
+const LABELS: Record<PlatformId, string> = {
   leetcode: 'LeetCode',
   codeforces: 'Codeforces',
   codechef: 'CodeChef',
@@ -17,56 +17,53 @@ type PlatformBadgeProps = {
   size?: 'sm' | 'md';
 };
 
-/** Brand-coloured chip identifying which judge a record belongs to. */
+/**
+ * Quiet developer-grade platform indicator: 6px colored dot + neutral label.
+ * Avoids heavy bordered pill soup so cards and list rows stay calm and scannable.
+ */
 export function PlatformBadge({ platform, size = 'md' }: PlatformBadgeProps) {
   const theme = useTheme();
   const color = theme[platform];
-  const small = size === 'sm';
 
   return (
-    <View
-      style={[
-        styles.chip,
-        small ? styles.chipSm : styles.chipMd,
-        { backgroundColor: withAlpha(color, 0.15), borderColor: withAlpha(color, 0.32) },
-      ]}
-    >
-      <View style={[styles.dot, { backgroundColor: color }]} />
-      <ThemedText variant="smallBold" style={[styles.label, small && styles.labelSm, { color }]}>
-        {PLATFORM_LABEL[platform]}
+    <View style={styles.badge}>
+      <View
+        style={[
+          styles.dot,
+          { backgroundColor: color },
+          size === 'sm' ? styles.dotSm : styles.dotMd,
+        ]}
+      />
+      <ThemedText
+        variant={size === 'sm' ? 'smallBold' : 'heading'}
+        style={styles.label}
+        numberOfLines={1}
+      >
+        {LABELS[platform]}
       </ThemedText>
     </View>
   );
 }
 
 const styles = StyleSheet.create({
-  chip: {
+  badge: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: Spacing.one,
-    borderRadius: Radius.pill,
-    borderWidth: StyleSheet.hairlineWidth,
+    gap: Spacing.one + 2,
     alignSelf: 'flex-start',
   },
-  chipMd: {
-    paddingVertical: Spacing.half,
-    paddingHorizontal: Spacing.two,
-  },
-  chipSm: {
-    paddingVertical: 1,
-    paddingHorizontal: Spacing.one + Spacing.half,
-  },
   dot: {
+    borderRadius: 999,
+  },
+  dotSm: {
     width: 6,
     height: 6,
-    borderRadius: 3,
+  },
+  dotMd: {
+    width: 7,
+    height: 7,
   },
   label: {
-    fontSize: 12,
-    lineHeight: 16,
-  },
-  labelSm: {
-    fontSize: 11,
-    lineHeight: 14,
+    includeFontPadding: false,
   },
 });

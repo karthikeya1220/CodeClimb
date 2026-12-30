@@ -15,14 +15,11 @@ import { useTheme } from '@/hooks/use-theme';
 
 type FormFieldProps = TextInputProps & {
   label: string;
-  /** Validation/server error shown under the field; also sets a11y invalid. */
   error?: string | null;
   hint?: string;
-  /** Rendered to the right of the label (e.g. a "Forgot?" link). */
   action?: ReactNode;
 };
 
-/** Labelled text input with inline error, matching the app's dark-first look. */
 export function FormField({ label, error, hint, action, style, ...rest }: FormFieldProps) {
   const theme = useTheme();
 
@@ -43,7 +40,7 @@ export function FormField({ label, error, hint, action, style, ...rest }: FormFi
           styles.input,
           {
             backgroundColor: theme.backgroundElement,
-            borderColor: error ? theme.danger : theme.border,
+            borderColor: error ? theme.danger : theme.borderStrong,
             color: theme.text,
           },
           style,
@@ -71,7 +68,6 @@ type PrimaryButtonProps = {
   accessibilityLabel?: string;
 };
 
-/** The app's single button primitive (auth, onboarding, confirmations). */
 export function PrimaryButton({
   label,
   onPress,
@@ -85,12 +81,18 @@ export function PrimaryButton({
 
   const background =
     variant === 'primary'
-      ? theme.accent
+      ? theme.primaryBg
       : variant === 'danger'
-        ? withAlpha(theme.danger, 0.14)
+        ? withAlpha(theme.danger, 0.12)
         : theme.backgroundElement;
   const foreground =
-    variant === 'primary' ? theme.background : variant === 'danger' ? theme.danger : theme.text;
+    variant === 'primary' ? theme.primaryText : variant === 'danger' ? theme.danger : theme.text;
+  const borderColor =
+    variant === 'ghost'
+      ? theme.borderStrong
+      : variant === 'danger'
+        ? withAlpha(theme.danger, 0.25)
+        : 'transparent';
 
   return (
     <Pressable
@@ -101,10 +103,7 @@ export function PrimaryButton({
       accessibilityState={{ disabled: inactive, busy }}
       style={({ pressed }) => [
         styles.button,
-        {
-          backgroundColor: background,
-          borderColor: variant === 'ghost' ? theme.border : 'transparent',
-        },
+        { backgroundColor: background, borderColor },
         inactive && styles.buttonDisabled,
         pressed && styles.pressed,
       ]}
@@ -119,7 +118,7 @@ export function PrimaryButton({
 
 const styles = StyleSheet.create({
   field: {
-    gap: Spacing.one,
+    gap: 6,
   },
   labelRow: {
     flexDirection: 'row',
@@ -128,11 +127,12 @@ const styles = StyleSheet.create({
   },
   input: {
     borderWidth: StyleSheet.hairlineWidth,
-    borderRadius: Radius.md,
-    paddingHorizontal: Spacing.three,
-    paddingVertical: Spacing.two + 2,
-    fontSize: 15,
-    fontWeight: '500',
+    borderRadius: Radius.sm,
+    paddingHorizontal: 12,
+    paddingVertical: 11,
+    fontSize: 14,
+    fontWeight: '400',
+    minHeight: 44,
   },
   button: {
     flexDirection: 'row',
@@ -140,14 +140,15 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     gap: Spacing.two,
     borderWidth: StyleSheet.hairlineWidth,
-    borderRadius: Radius.md,
-    paddingVertical: Spacing.two + 4,
-    minHeight: 48,
+    borderRadius: Radius.sm,
+    paddingVertical: 11,
+    minHeight: 44,
   },
   buttonDisabled: {
-    opacity: 0.55,
+    opacity: 0.45,
   },
   pressed: {
-    opacity: 0.8,
+    opacity: 0.82,
+    transform: [{ scale: 0.99 }],
   },
 });

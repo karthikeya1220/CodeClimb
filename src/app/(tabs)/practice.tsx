@@ -450,17 +450,17 @@ const styles = StyleSheet.create({
   refreshBtn: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: Spacing.one,
+    gap: 5,
     borderWidth: StyleSheet.hairlineWidth,
-    borderRadius: Radius.pill,
-    paddingVertical: Spacing.one,
-    paddingHorizontal: Spacing.two + 2,
+    borderRadius: Radius.xs,
+    paddingVertical: 5,
+    paddingHorizontal: 10,
   },
   goalCard: {
     borderWidth: StyleSheet.hairlineWidth,
     borderRadius: Radius.lg,
-    padding: Spacing.three,
-    gap: Spacing.two,
+    padding: 14,
+    gap: 10,
   },
   goalHeader: {
     flexDirection: 'row',
@@ -474,33 +474,33 @@ const styles = StyleSheet.create({
   chipRow: {
     flexDirection: 'row',
     flexWrap: 'wrap',
-    gap: Spacing.two,
+    gap: 6,
   },
   topicRow: {
     flexDirection: 'row',
-    gap: Spacing.two,
+    gap: 6,
     paddingRight: Spacing.four,
   },
   chip: {
-    paddingVertical: Spacing.two,
-    paddingHorizontal: Spacing.three,
-    borderRadius: Radius.pill,
+    paddingVertical: 6,
+    paddingHorizontal: 11,
+    borderRadius: Radius.xs,
     borderWidth: StyleSheet.hairlineWidth,
   },
   pressed: {
-    opacity: 0.7,
+    opacity: 0.72,
   },
   section: {
-    gap: Spacing.three,
+    gap: 10,
   },
   list: {
-    gap: Spacing.two,
+    gap: 8,
   },
   row: {
     borderWidth: StyleSheet.hairlineWidth,
-    borderRadius: Radius.md,
-    padding: Spacing.three,
-    gap: Spacing.two,
+    borderRadius: Radius.lg,
+    padding: 14,
+    gap: 8,
   },
   recHeader: {
     flexDirection: 'row',
@@ -511,13 +511,13 @@ const styles = StyleSheet.create({
   recBadges: {
     flexDirection: 'row',
     flexWrap: 'wrap',
-    gap: Spacing.one,
+    gap: 6,
   },
   pill: {
     borderWidth: StyleSheet.hairlineWidth,
-    borderRadius: Radius.pill,
+    borderRadius: Radius.xs,
     paddingVertical: 2,
-    paddingHorizontal: Spacing.two,
+    paddingHorizontal: 6,
   },
   dismissBtn: {
     padding: 2,

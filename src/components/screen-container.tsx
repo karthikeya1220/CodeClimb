@@ -10,18 +10,12 @@ import { useTheme } from '@/hooks/use-theme';
 type ScreenContainerProps = {
   title?: string;
   subtitle?: string;
-  /** Rendered on the right side of the title row. */
   trailing?: ReactNode;
   children: ReactNode;
   scroll?: boolean;
-  /** Extra spacing appended to the bottom of the scroll content. */
   contentContainerStyle?: StyleProp<ViewStyle>;
 };
 
-/**
- * Shared screen shell: status-bar safe area, a centred max-width column that
- * adapts to phone and tablet widths, and consistent page padding.
- */
 export function ScreenContainer({
   title,
   subtitle,
@@ -92,13 +86,14 @@ const styles = StyleSheet.create({
   },
   header: {
     flexDirection: 'row',
-    alignItems: 'flex-start',
+    alignItems: 'center',
     justifyContent: 'space-between',
     gap: Spacing.three,
     paddingTop: Spacing.three,
+    paddingBottom: Spacing.half,
   },
   headerText: {
     flex: 1,
-    gap: Spacing.one,
+    gap: 2,
   },
 });

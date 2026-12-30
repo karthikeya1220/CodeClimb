@@ -16,9 +16,7 @@ import { useDataStore } from '@/store/data';
 
 function formatTime(iso: string): string {
   const date = new Date(iso);
-  if (Number.isNaN(date.getTime())) {
-    return 'unknown';
-  }
+  if (Number.isNaN(date.getTime())) return 'unknown';
   return date.toLocaleString(undefined, {
     month: 'short',
     day: 'numeric',
@@ -29,19 +27,10 @@ function formatTime(iso: string): string {
 
 function parseOptionalInput(raw: string): number | null {
   const trimmed = raw.trim();
-  if (!trimmed) {
-    return null;
-  }
+  if (!trimmed) return null;
   return Number(trimmed);
 }
 
-/**
- * Reusable CodeChef card (Home compact + Profile full with manual stats editor).
- *
- * CodeChef has no public unauthenticated JSON API, so CodeClimb intentionally
- * avoids HTML scraping and provides an honest manual-entry fallback persisted
- * locally in SQLite. Ownership always stays `unverified`.
- */
 export function CodeChefCard({ compact = false }: { compact?: boolean }) {
   const db = useSQLiteContext();
   const theme = useTheme();
@@ -74,15 +63,15 @@ export function CodeChefCard({ compact = false }: { compact?: boolean }) {
           <Pressable
             onPress={() => router.push('/accounts')}
             accessibilityRole="button"
-            style={({ pressed }) => [styles.linkButton, pressed && styles.pressed]}
+            style={({ pressed }) => [styles.actionTextBtn, pressed && styles.pressed]}
           >
             <ThemedText variant="smallBold" themeColor="accent">
-              Link username
+              Link
             </ThemedText>
           </Pressable>
         </View>
-        <ThemedText variant="small" themeColor="textSecondary">
-          Link your CodeChef username to track your rating, stars, and solved count manually.
+        <ThemedText variant="small" themeColor="textMuted">
+          Track rating, stars, and solved count manually (no public unauthenticated JSON API).
         </ThemedText>
       </View>
     );
@@ -108,9 +97,7 @@ export function CodeChefCard({ compact = false }: { compact?: boolean }) {
   };
 
   const handleSave = async () => {
-    if (!authUser) {
-      return;
-    }
+    if (!authUser) return;
     const ok = await saveManualStats(db, authUser.id, ccAccount.username, {
       rating: parseOptionalInput(rating),
       highestRating: parseOptionalInput(highestRating),
@@ -119,9 +106,7 @@ export function CodeChefCard({ compact = false }: { compact?: boolean }) {
       globalRank: parseOptionalInput(globalRank),
       countryRank: parseOptionalInput(countryRank),
     });
-    if (ok) {
-      setEditing(false);
-    }
+    if (ok) setEditing(false);
   };
 
   return (
@@ -129,7 +114,9 @@ export function CodeChefCard({ compact = false }: { compact?: boolean }) {
       <View style={styles.header}>
         <View style={styles.titleRow}>
           <PlatformBadge platform="codechef" size="sm" />
-          <ThemedText variant="smallBold">@{ccAccount.username}</ThemedText>
+          <ThemedText variant="code" themeColor="textMuted" numberOfLines={1}>
+            @{ccAccount.username}
+          </ThemedText>
         </View>
         {!compact && !editing ? (
           <Pressable
@@ -137,42 +124,16 @@ export function CodeChefCard({ compact = false }: { compact?: boolean }) {
             accessibilityLabel="Edit CodeChef stats"
             accessibilityRole="button"
             style={({ pressed }) => [
-              styles.editBtn,
+              styles.syncBtn,
               { backgroundColor: theme.backgroundSelected },
               pressed && styles.pressed,
             ]}
           >
-            <Pencil size={13} color={theme.text} strokeWidth={2.25} />
-            <ThemedText variant="smallBold">{hasSnapshot ? 'Edit' : 'Add stats'}</ThemedText>
+            <Pencil size={12} color={theme.textSecondary} strokeWidth={1.75} />
+            <ThemedText variant="smallBold" themeColor="textSecondary">
+              {hasSnapshot ? 'Edit' : 'Add'}
+            </ThemedText>
           </Pressable>
-        ) : null}
-      </View>
-
-      <View style={styles.metaRow}>
-        <View
-          style={[
-            styles.pill,
-            { backgroundColor: withAlpha(theme.accent, 0.14), borderColor: theme.accent },
-          ]}
-        >
-          <ThemedText variant="smallBold" style={{ color: theme.accent }}>
-            Manual entry
-          </ThemedText>
-        </View>
-        <View
-          style={[
-            styles.pill,
-            { backgroundColor: withAlpha(theme.textMuted, 0.12), borderColor: theme.border },
-          ]}
-        >
-          <ThemedText variant="smallBold" themeColor="textMuted">
-            Ownership unverified
-          </ThemedText>
-        </View>
-        {hasSnapshot ? (
-          <ThemedText variant="small" themeColor="textMuted">
-            Updated {formatTime(snapshot.lastUpdatedAt)}
-          </ThemedText>
         ) : null}
       </View>
 
@@ -180,7 +141,7 @@ export function CodeChefCard({ compact = false }: { compact?: boolean }) {
         <View
           style={[
             styles.notice,
-            { backgroundColor: withAlpha(theme.danger, 0.12), borderColor: theme.danger },
+            { backgroundColor: withAlpha(theme.danger, 0.08), borderLeftColor: theme.danger },
           ]}
           accessibilityRole="alert"
         >
@@ -199,7 +160,7 @@ export function CodeChefCard({ compact = false }: { compact?: boolean }) {
                 value={rating}
                 onChangeText={setRating}
                 keyboardType="number-pad"
-                placeholder="e.g. 1650"
+                placeholder="1650"
               />
             </View>
             <View style={styles.halfField}>
@@ -208,7 +169,7 @@ export function CodeChefCard({ compact = false }: { compact?: boolean }) {
                 value={highestRating}
                 onChangeText={setHighestRating}
                 keyboardType="number-pad"
-                placeholder="e.g. 1720"
+                placeholder="1720"
               />
             </View>
           </View>
@@ -219,7 +180,7 @@ export function CodeChefCard({ compact = false }: { compact?: boolean }) {
                 value={stars}
                 onChangeText={setStars}
                 keyboardType="number-pad"
-                placeholder="e.g. 3"
+                placeholder="3"
               />
             </View>
             <View style={styles.halfField}>
@@ -228,7 +189,7 @@ export function CodeChefCard({ compact = false }: { compact?: boolean }) {
                 value={totalSolved}
                 onChangeText={setTotalSolved}
                 keyboardType="number-pad"
-                placeholder="e.g. 120"
+                placeholder="120"
               />
             </View>
           </View>
@@ -258,37 +219,44 @@ export function CodeChefCard({ compact = false }: { compact?: boolean }) {
           </View>
         </View>
       ) : hasSnapshot ? (
-        <View style={styles.statsGrid}>
-          <Metric
-            label="Rating"
-            value={snapshot.rating !== null ? String(snapshot.rating) : '—'}
-            hint={snapshot.highestRating !== null ? `Max ${snapshot.highestRating}` : 'Manual'}
-          />
-          <Metric
-            label="Stars"
-            value={snapshot.stars !== null ? `${snapshot.stars}★` : '—'}
-            hint={
-              snapshot.globalRank !== null
-                ? `Global #${snapshot.globalRank.toLocaleString()}`
-                : 'No rank'
-            }
-          />
-          <Metric
-            label="Solved"
-            value={snapshot.totalSolved !== null ? String(snapshot.totalSolved) : '—'}
-            hint={
-              snapshot.countryRank !== null
-                ? `Country #${snapshot.countryRank.toLocaleString()}`
-                : 'Manual'
-            }
-          />
-        </View>
+        <>
+          <View style={styles.statsGrid}>
+            <Metric
+              label="Rating"
+              value={snapshot.rating !== null ? String(snapshot.rating) : '—'}
+              hint={snapshot.highestRating !== null ? `Max ${snapshot.highestRating}` : 'Manual'}
+            />
+            <Metric
+              label="Stars"
+              value={snapshot.stars !== null ? `${snapshot.stars}★` : '—'}
+              hint={
+                snapshot.globalRank !== null
+                  ? `Global #${snapshot.globalRank.toLocaleString()}`
+                  : 'No rank'
+              }
+            />
+            <Metric
+              label="Solved"
+              value={snapshot.totalSolved !== null ? String(snapshot.totalSolved) : '—'}
+              hint={
+                snapshot.countryRank !== null
+                  ? `Country #${snapshot.countryRank.toLocaleString()}`
+                  : 'Manual'
+              }
+            />
+          </View>
+          <View style={[styles.footer, { borderTopColor: theme.border }]}>
+            <ThemedText variant="small" themeColor="textMuted">
+              Manual entry · Ownership unverified
+            </ThemedText>
+            <ThemedText variant="code" themeColor="textMuted">
+              {formatTime(snapshot.lastUpdatedAt)}
+            </ThemedText>
+          </View>
+        </>
       ) : (
-        <ThemedText variant="small" themeColor="textSecondary">
-          No public unauthenticated JSON API is available for CodeChef.{' '}
-          {compact
-            ? 'Add your stats manually in Profile.'
-            : 'Tap Add stats to record your numbers.'}
+        <ThemedText variant="small" themeColor="textMuted">
+          Manual entry only. {compact ? 'Edit stats from Profile.' : 'Tap Add to enter your stats.'}
         </ThemedText>
       )}
     </View>
@@ -301,7 +269,7 @@ function Metric({ label, value, hint }: { label: string; value: string; hint: st
       <ThemedText variant="label" themeColor="textMuted">
         {label}
       </ThemedText>
-      <ThemedText variant="subtitle">{value}</ThemedText>
+      <ThemedText variant="metric">{value}</ThemedText>
       <ThemedText variant="small" themeColor="textSecondary" numberOfLines={1}>
         {hint}
       </ThemedText>
@@ -313,8 +281,8 @@ const styles = StyleSheet.create({
   card: {
     borderWidth: StyleSheet.hairlineWidth,
     borderRadius: Radius.lg,
-    padding: Spacing.three,
-    gap: Spacing.two,
+    padding: 14,
+    gap: 12,
   },
   header: {
     flexDirection: 'row',
@@ -328,58 +296,55 @@ const styles = StyleSheet.create({
     gap: Spacing.two,
     flexShrink: 1,
   },
-  linkButton: {
-    paddingVertical: Spacing.one,
-    paddingHorizontal: Spacing.two,
-  },
-  editBtn: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: Spacing.one,
-    borderRadius: Radius.pill,
-    paddingVertical: Spacing.one,
-    paddingHorizontal: Spacing.two + 2,
-  },
-  metaRow: {
-    flexDirection: 'row',
-    flexWrap: 'wrap',
-    alignItems: 'center',
-    gap: Spacing.two,
-  },
-  pill: {
-    borderWidth: StyleSheet.hairlineWidth,
-    borderRadius: Radius.pill,
+  actionTextBtn: {
     paddingVertical: 2,
-    paddingHorizontal: Spacing.two,
+    paddingHorizontal: 6,
+  },
+  syncBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 5,
+    borderRadius: Radius.xs,
+    paddingVertical: 5,
+    paddingHorizontal: 10,
   },
   notice: {
-    borderWidth: StyleSheet.hairlineWidth,
-    borderRadius: Radius.sm,
-    paddingVertical: Spacing.one + 2,
-    paddingHorizontal: Spacing.two,
+    borderLeftWidth: 2,
+    borderRadius: Radius.xs,
+    paddingVertical: 8,
+    paddingHorizontal: 10,
   },
   statsGrid: {
     flexDirection: 'row',
-    gap: Spacing.two,
+    gap: 12,
   },
   metric: {
     flex: 1,
     gap: 2,
   },
-  editor: {
+  footer: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
     gap: Spacing.two,
+    borderTopWidth: StyleSheet.hairlineWidth,
+    paddingTop: 10,
+  },
+  editor: {
+    gap: 10,
   },
   fieldRow: {
     flexDirection: 'row',
-    gap: Spacing.two,
+    gap: 10,
   },
   halfField: {
     flex: 1,
   },
   editorActions: {
     gap: Spacing.two,
+    paddingTop: 4,
   },
   pressed: {
-    opacity: 0.7,
+    opacity: 0.72,
   },
 });

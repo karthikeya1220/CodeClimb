@@ -13,9 +13,7 @@ import { useDataStore } from '@/store/data';
 
 function formatSyncTime(iso: string): string {
   const date = new Date(iso);
-  if (Number.isNaN(date.getTime())) {
-    return 'unknown';
-  }
+  if (Number.isNaN(date.getTime())) return 'unknown';
   return date.toLocaleString(undefined, {
     month: 'short',
     day: 'numeric',
@@ -24,15 +22,6 @@ function formatSyncTime(iso: string): string {
   });
 }
 
-/**
- * Reusable live Codeforces card used on Home and Profile.
- *
- * Clearly distinguishes:
- * - Handle found via official Codeforces `user.info` (existence only),
- * - Ownership status (`unverified` until a server-side challenge is proven),
- * - Unique solved problems vs. accepted/total submissions,
- * - Partial history when submission fetch hits the page limit.
- */
 export function CodeforcesCard({ compact = false }: { compact?: boolean }) {
   const db = useSQLiteContext();
   const theme = useTheme();
@@ -60,24 +49,22 @@ export function CodeforcesCard({ compact = false }: { compact?: boolean }) {
           <Pressable
             onPress={() => router.push('/accounts')}
             accessibilityRole="button"
-            style={({ pressed }) => [styles.linkButton, pressed && styles.pressed]}
+            style={({ pressed }) => [styles.actionTextBtn, pressed && styles.pressed]}
           >
             <ThemedText variant="smallBold" themeColor="accent">
-              Link handle
+              Link
             </ThemedText>
           </Pressable>
         </View>
-        <ThemedText variant="small" themeColor="textSecondary">
-          Link your Codeforces handle to fetch your public profile, ratings, and solved problems.
+        <ThemedText variant="small" themeColor="textMuted">
+          Connect a handle to pull official ratings, contests, and solved problems.
         </ThemedText>
       </View>
     );
   }
 
   const handleRefresh = () => {
-    if (!authUser) {
-      return;
-    }
+    if (!authUser) return;
     void sync(db, authUser.id, cfAccount.username);
   };
 
@@ -89,7 +76,7 @@ export function CodeforcesCard({ compact = false }: { compact?: boolean }) {
       <View style={styles.header}>
         <View style={styles.titleRow}>
           <PlatformBadge platform="codeforces" size="sm" />
-          <ThemedText variant="smallBold">
+          <ThemedText variant="code" themeColor="textMuted" numberOfLines={1}>
             @{hasSnapshotForAccount ? snapshot.profile.handle : cfAccount.username}
           </ThemedText>
         </View>
@@ -100,25 +87,27 @@ export function CodeforcesCard({ compact = false }: { compact?: boolean }) {
           accessibilityRole="button"
           accessibilityState={{ disabled: syncing, busy: syncing }}
           style={({ pressed }) => [
-            styles.refreshBtn,
-            { backgroundColor: theme.backgroundSelected, opacity: syncing ? 0.6 : 1 },
+            styles.syncBtn,
+            { backgroundColor: theme.backgroundSelected, opacity: syncing ? 0.55 : 1 },
             pressed && styles.pressed,
           ]}
         >
           {syncing ? (
-            <ActivityIndicator size="small" color={theme.accent} />
+            <ActivityIndicator size="small" color={theme.text} />
           ) : (
-            <RefreshCw size={14} color={theme.text} strokeWidth={2.25} />
+            <RefreshCw size={12} color={theme.textSecondary} strokeWidth={1.75} />
           )}
-          <ThemedText variant="smallBold">{hasSnapshotForAccount ? 'Refresh' : 'Sync'}</ThemedText>
+          <ThemedText variant="smallBold" themeColor="textSecondary">
+            {hasSnapshotForAccount ? 'Sync' : 'Fetch'}
+          </ThemedText>
         </Pressable>
       </View>
 
       {status === 'loading' && !hasSnapshotForAccount ? (
         <View style={styles.loadingRow}>
-          <ActivityIndicator size="small" color={theme.accent} />
-          <ThemedText variant="small" themeColor="textSecondary">
-            Fetching profile & syncing from Codeforces…
+          <ActivityIndicator size="small" color={theme.textMuted} />
+          <ThemedText variant="small" themeColor="textMuted">
+            Fetching profile from Codeforces…
           </ThemedText>
         </View>
       ) : null}
@@ -127,7 +116,10 @@ export function CodeforcesCard({ compact = false }: { compact?: boolean }) {
         <View
           style={[
             styles.notice,
-            { backgroundColor: withAlpha(theme.danger, 0.12), borderColor: theme.danger },
+            {
+              backgroundColor: withAlpha(theme.danger, 0.08),
+              borderLeftColor: theme.danger,
+            },
           ]}
           accessibilityRole="alert"
         >
@@ -139,37 +131,6 @@ export function CodeforcesCard({ compact = false }: { compact?: boolean }) {
 
       {hasSnapshotForAccount ? (
         <>
-          <View style={styles.metaRow}>
-            <View
-              style={[
-                styles.pill,
-                { backgroundColor: withAlpha(theme.accent, 0.14), borderColor: theme.accent },
-              ]}
-            >
-              <ThemedText variant="smallBold" style={{ color: theme.accent }}>
-                Handle found
-              </ThemedText>
-            </View>
-            <View
-              style={[
-                styles.pill,
-                { backgroundColor: withAlpha(theme.textMuted, 0.12), borderColor: theme.border },
-              ]}
-            >
-              <ThemedText variant="smallBold" themeColor="textMuted">
-                Ownership unverified
-              </ThemedText>
-            </View>
-            {fromCache ? (
-              <ThemedText variant="small" themeColor="warning">
-                Cached
-              </ThemedText>
-            ) : null}
-            <ThemedText variant="small" themeColor="textMuted">
-              Synced {formatSyncTime(snapshot.lastSyncedAt)}
-            </ThemedText>
-          </View>
-
           <View style={styles.statsGrid}>
             <Metric
               label="Rating"
@@ -185,8 +146,8 @@ export function CodeforcesCard({ compact = false }: { compact?: boolean }) {
               value={String(snapshot.stats.uniqueSolvedCount)}
               hint={
                 snapshot.stats.submissionsTruncated
-                  ? `${snapshot.stats.acceptedSubmissions} AC (latest ${snapshot.stats.totalSubmissions})`
-                  : `${snapshot.stats.acceptedSubmissions} AC / ${snapshot.stats.totalSubmissions} subs`
+                  ? `Latest ${snapshot.stats.totalSubmissions} subs`
+                  : `${snapshot.stats.acceptedSubmissions} AC`
               }
             />
             <Metric
@@ -196,20 +157,28 @@ export function CodeforcesCard({ compact = false }: { compact?: boolean }) {
             />
           </View>
 
+          <View style={[styles.footer, { borderTopColor: theme.border }]}>
+            <ThemedText variant="small" themeColor="textMuted">
+              Handle found · Ownership unverified{fromCache ? ' · Cached' : ''}
+            </ThemedText>
+            <ThemedText variant="code" themeColor="textMuted">
+              {formatSyncTime(snapshot.lastSyncedAt)}
+            </ThemedText>
+          </View>
+
           {!compact ? (
             <ThemedText variant="small" themeColor="textMuted">
               Max rank: {snapshot.stats.maxRank ?? 'Unranked'} · Failed attempts:{' '}
               {snapshot.stats.failedAttempts}
               {snapshot.stats.submissionsTruncated
-                ? ' · Showing most recent 1,000 submissions.'
+                ? ' · Bounded to most recent 1,000 submissions.'
                 : ''}
             </ThemedText>
           ) : null}
         </>
       ) : status !== 'loading' ? (
-        <ThemedText variant="small" themeColor="textSecondary">
-          Tap Sync to look up this handle on the official Codeforces API and load your public rating
-          and submissions.
+        <ThemedText variant="small" themeColor="textMuted">
+          Tap Fetch to load ratings and solved problems from the official Codeforces API.
         </ThemedText>
       ) : null}
     </View>
@@ -222,7 +191,7 @@ function Metric({ label, value, hint }: { label: string; value: string; hint: st
       <ThemedText variant="label" themeColor="textMuted">
         {label}
       </ThemedText>
-      <ThemedText variant="subtitle">{value}</ThemedText>
+      <ThemedText variant="metric">{value}</ThemedText>
       <ThemedText variant="small" themeColor="textSecondary" numberOfLines={1}>
         {hint}
       </ThemedText>
@@ -234,8 +203,8 @@ const styles = StyleSheet.create({
   card: {
     borderWidth: StyleSheet.hairlineWidth,
     borderRadius: Radius.lg,
-    padding: Spacing.three,
-    gap: Spacing.two,
+    padding: 14,
+    gap: 12,
   },
   header: {
     flexDirection: 'row',
@@ -249,17 +218,17 @@ const styles = StyleSheet.create({
     gap: Spacing.two,
     flexShrink: 1,
   },
-  linkButton: {
-    paddingVertical: Spacing.one,
-    paddingHorizontal: Spacing.two,
+  actionTextBtn: {
+    paddingVertical: 2,
+    paddingHorizontal: 6,
   },
-  refreshBtn: {
+  syncBtn: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: Spacing.one,
-    borderRadius: Radius.pill,
-    paddingVertical: Spacing.one,
-    paddingHorizontal: Spacing.two + 2,
+    gap: 5,
+    borderRadius: Radius.xs,
+    paddingVertical: 5,
+    paddingHorizontal: 10,
   },
   loadingRow: {
     flexDirection: 'row',
@@ -267,32 +236,28 @@ const styles = StyleSheet.create({
     gap: Spacing.two,
   },
   notice: {
-    borderWidth: StyleSheet.hairlineWidth,
-    borderRadius: Radius.sm,
-    paddingVertical: Spacing.one + 2,
-    paddingHorizontal: Spacing.two,
-  },
-  metaRow: {
-    flexDirection: 'row',
-    flexWrap: 'wrap',
-    alignItems: 'center',
-    gap: Spacing.two,
-  },
-  pill: {
-    borderWidth: StyleSheet.hairlineWidth,
-    borderRadius: Radius.pill,
-    paddingVertical: 2,
-    paddingHorizontal: Spacing.two,
+    borderLeftWidth: 2,
+    borderRadius: Radius.xs,
+    paddingVertical: 8,
+    paddingHorizontal: 10,
   },
   statsGrid: {
     flexDirection: 'row',
-    gap: Spacing.two,
+    gap: 12,
   },
   metric: {
     flex: 1,
     gap: 2,
   },
+  footer: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: Spacing.two,
+    borderTopWidth: StyleSheet.hairlineWidth,
+    paddingTop: 10,
+  },
   pressed: {
-    opacity: 0.7,
+    opacity: 0.72,
   },
 });

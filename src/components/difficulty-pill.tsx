@@ -2,11 +2,11 @@ import { StyleSheet, View } from 'react-native';
 
 import { ThemedText } from './themed-text';
 
-import { Radius, Spacing, withAlpha } from '@/constants/theme';
+import { Radius, withAlpha } from '@/constants/theme';
 import { useTheme } from '@/hooks/use-theme';
 import type { Difficulty } from '@/types';
 
-export const DIFFICULTY_LABEL: Record<Difficulty, string> = {
+const LABELS: Record<Difficulty, string> = {
   easy: 'Easy',
   medium: 'Medium',
   hard: 'Hard',
@@ -17,22 +17,20 @@ type DifficultyPillProps = {
   size?: 'sm' | 'md';
 };
 
-/** Difficulty chip shared by the Practice list and the Upsolve queue. */
 export function DifficultyPill({ difficulty, size = 'md' }: DifficultyPillProps) {
   const theme = useTheme();
   const color = theme[difficulty];
-  const small = size === 'sm';
 
   return (
     <View
       style={[
         styles.pill,
-        small ? styles.pillSm : styles.pillMd,
-        { backgroundColor: withAlpha(color, 0.15) },
+        { backgroundColor: withAlpha(color, 0.12) },
+        size === 'sm' ? styles.sm : styles.md,
       ]}
     >
-      <ThemedText variant="smallBold" style={[styles.label, small && styles.labelSm, { color }]}>
-        {DIFFICULTY_LABEL[difficulty]}
+      <ThemedText variant="smallBold" style={{ color }}>
+        {LABELS[difficulty]}
       </ThemedText>
     </View>
   );
@@ -40,23 +38,15 @@ export function DifficultyPill({ difficulty, size = 'md' }: DifficultyPillProps)
 
 const styles = StyleSheet.create({
   pill: {
-    borderRadius: Radius.sm,
     alignSelf: 'flex-start',
+    borderRadius: Radius.xs,
   },
-  pillMd: {
-    paddingVertical: Spacing.half,
-    paddingHorizontal: Spacing.two,
+  sm: {
+    paddingVertical: 2,
+    paddingHorizontal: 6,
   },
-  pillSm: {
-    paddingVertical: 1,
-    paddingHorizontal: Spacing.one + Spacing.half,
-  },
-  label: {
-    fontSize: 12,
-    lineHeight: 16,
-  },
-  labelSm: {
-    fontSize: 11,
-    lineHeight: 14,
+  md: {
+    paddingVertical: 3,
+    paddingHorizontal: 8,
   },
 });

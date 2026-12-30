@@ -1,42 +1,26 @@
-import { Pressable, StyleSheet, View } from 'react-native';
+import type { ReactNode } from 'react';
+import { StyleSheet, View } from 'react-native';
 
 import { ThemedText } from './themed-text';
-
-import { Spacing } from '@/constants/theme';
-import { useTheme } from '@/hooks/use-theme';
 
 type SectionHeaderProps = {
   title: string;
   subtitle?: string;
-  actionLabel?: string;
-  onAction?: () => void;
+  trailing?: ReactNode;
 };
 
-/** Section title with an optional trailing action. */
-export function SectionHeader({ title, subtitle, actionLabel, onAction }: SectionHeaderProps) {
-  const theme = useTheme();
-
+export function SectionHeader({ title, subtitle, trailing }: SectionHeaderProps) {
   return (
     <View style={styles.row}>
       <View style={styles.text}>
-        <ThemedText variant="subtitle">{title}</ThemedText>
+        <ThemedText variant="heading">{title}</ThemedText>
         {subtitle ? (
-          <ThemedText variant="small" themeColor="textSecondary">
+          <ThemedText variant="small" themeColor="textMuted">
             {subtitle}
           </ThemedText>
         ) : null}
       </View>
-      {actionLabel && onAction ? (
-        <Pressable
-          onPress={onAction}
-          hitSlop={8}
-          style={({ pressed }) => [styles.action, pressed && styles.pressed]}
-        >
-          <ThemedText variant="smallBold" style={{ color: theme.accent }}>
-            {actionLabel}
-          </ThemedText>
-        </Pressable>
-      ) : null}
+      {trailing}
     </View>
   );
 }
@@ -44,19 +28,12 @@ export function SectionHeader({ title, subtitle, actionLabel, onAction }: Sectio
 const styles = StyleSheet.create({
   row: {
     flexDirection: 'row',
-    alignItems: 'center',
+    alignItems: 'flex-end',
     justifyContent: 'space-between',
-    gap: Spacing.three,
+    gap: 12,
   },
   text: {
     flex: 1,
-    gap: Spacing.half,
-  },
-  action: {
-    paddingVertical: Spacing.half,
-    paddingHorizontal: Spacing.one,
-  },
-  pressed: {
-    opacity: 0.6,
+    gap: 2,
   },
 });

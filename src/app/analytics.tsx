@@ -87,7 +87,7 @@ export default function AnalyticsScreen() {
   return (
     <ScreenContainer
       title="Analytics"
-      subtitle="Skill estimates & progress from cached data"
+      subtitle="Estimates from local cache"
       trailing={
         <Pressable
           onPress={() => router.back()}
@@ -95,11 +95,11 @@ export default function AnalyticsScreen() {
           accessibilityRole="button"
           style={({ pressed }) => [
             styles.closeButton,
-            { backgroundColor: theme.backgroundElement },
+            { backgroundColor: theme.backgroundElement, borderColor: theme.border },
             pressed && styles.pressed,
           ]}
         >
-          <X size={18} color={theme.text} strokeWidth={2.25} />
+          <X size={16} color={theme.textSecondary} strokeWidth={1.75} />
         </Pressable>
       }
     >
@@ -380,20 +380,21 @@ function MiniMetric({ label, value, hint }: { label: string; value: string; hint
 
 const styles = StyleSheet.create({
   closeButton: {
-    width: 36,
-    height: 36,
-    borderRadius: 18,
+    width: 34,
+    height: 34,
+    borderRadius: Radius.xs,
+    borderWidth: StyleSheet.hairlineWidth,
     alignItems: 'center',
     justifyContent: 'center',
   },
   section: {
-    gap: Spacing.three,
+    gap: 10,
   },
   card: {
     borderWidth: StyleSheet.hairlineWidth,
     borderRadius: Radius.lg,
-    padding: Spacing.three,
-    gap: Spacing.two,
+    padding: 14,
+    gap: 10,
   },
   summaryRow: {
     flexDirection: 'row',

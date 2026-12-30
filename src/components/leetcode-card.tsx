@@ -14,9 +14,7 @@ import { useLeetCodeStore } from '@/store/leetcode';
 
 function formatSyncTime(iso: string): string {
   const date = new Date(iso);
-  if (Number.isNaN(date.getTime())) {
-    return 'unknown';
-  }
+  if (Number.isNaN(date.getTime())) return 'unknown';
   return date.toLocaleString(undefined, {
     month: 'short',
     day: 'numeric',
@@ -25,15 +23,6 @@ function formatSyncTime(iso: string): string {
   });
 }
 
-/**
- * Reusable live LeetCode card used on Home and Profile.
- *
- * Clearly distinguishes:
- * - Data source is LeetCode's undocumented public GraphQL endpoint (not an
- *   official versioned API),
- * - `Username found` (existence only) vs `Ownership unverified`,
- * - Unavailable fields rendered as `—` instead of fabricated values.
- */
 export function LeetCodeCard({ compact = false }: { compact?: boolean }) {
   const db = useSQLiteContext();
   const theme = useTheme();
@@ -61,25 +50,22 @@ export function LeetCodeCard({ compact = false }: { compact?: boolean }) {
           <Pressable
             onPress={() => router.push('/accounts')}
             accessibilityRole="button"
-            style={({ pressed }) => [styles.linkButton, pressed && styles.pressed]}
+            style={({ pressed }) => [styles.actionTextBtn, pressed && styles.pressed]}
           >
             <ThemedText variant="smallBold" themeColor="accent">
-              Link username
+              Link
             </ThemedText>
           </Pressable>
         </View>
-        <ThemedText variant="small" themeColor="textSecondary">
-          Link your LeetCode username to fetch public solved counts, contest stats, and recent
-          accepted submissions.
+        <ThemedText variant="small" themeColor="textMuted">
+          Connect a username to view solved counts, contest rating, and recent accepted problems.
         </ThemedText>
       </View>
     );
   }
 
   const handleRefresh = () => {
-    if (!authUser) {
-      return;
-    }
+    if (!authUser) return;
     void sync(db, authUser.id, lcAccount.username);
   };
 
@@ -91,7 +77,7 @@ export function LeetCodeCard({ compact = false }: { compact?: boolean }) {
       <View style={styles.header}>
         <View style={styles.titleRow}>
           <PlatformBadge platform="leetcode" size="sm" />
-          <ThemedText variant="smallBold">
+          <ThemedText variant="code" themeColor="textMuted" numberOfLines={1}>
             @{hasSnapshotForAccount ? snapshot.username : lcAccount.username}
           </ThemedText>
         </View>
@@ -102,25 +88,27 @@ export function LeetCodeCard({ compact = false }: { compact?: boolean }) {
           accessibilityRole="button"
           accessibilityState={{ disabled: syncing, busy: syncing }}
           style={({ pressed }) => [
-            styles.refreshBtn,
-            { backgroundColor: theme.backgroundSelected, opacity: syncing ? 0.6 : 1 },
+            styles.syncBtn,
+            { backgroundColor: theme.backgroundSelected, opacity: syncing ? 0.55 : 1 },
             pressed && styles.pressed,
           ]}
         >
           {syncing ? (
-            <ActivityIndicator size="small" color={theme.accent} />
+            <ActivityIndicator size="small" color={theme.text} />
           ) : (
-            <RefreshCw size={14} color={theme.text} strokeWidth={2.25} />
+            <RefreshCw size={12} color={theme.textSecondary} strokeWidth={1.75} />
           )}
-          <ThemedText variant="smallBold">{hasSnapshotForAccount ? 'Refresh' : 'Sync'}</ThemedText>
+          <ThemedText variant="smallBold" themeColor="textSecondary">
+            {hasSnapshotForAccount ? 'Sync' : 'Fetch'}
+          </ThemedText>
         </Pressable>
       </View>
 
       {status === 'loading' && !hasSnapshotForAccount ? (
         <View style={styles.loadingRow}>
-          <ActivityIndicator size="small" color={theme.accent} />
-          <ThemedText variant="small" themeColor="textSecondary">
-            Fetching public profile from LeetCode…
+          <ActivityIndicator size="small" color={theme.textMuted} />
+          <ThemedText variant="small" themeColor="textMuted">
+            Fetching profile from LeetCode…
           </ThemedText>
         </View>
       ) : null}
@@ -129,11 +117,14 @@ export function LeetCodeCard({ compact = false }: { compact?: boolean }) {
         <View
           style={[
             styles.notice,
-            { backgroundColor: withAlpha(theme.danger, 0.12), borderColor: theme.danger },
+            {
+              backgroundColor: withAlpha(theme.warning, 0.08),
+              borderLeftColor: theme.warning,
+            },
           ]}
           accessibilityRole="alert"
         >
-          <ThemedText variant="small" style={{ color: theme.danger }}>
+          <ThemedText variant="small" themeColor="textSecondary">
             {error}
           </ThemedText>
         </View>
@@ -141,37 +132,6 @@ export function LeetCodeCard({ compact = false }: { compact?: boolean }) {
 
       {hasSnapshotForAccount ? (
         <>
-          <View style={styles.metaRow}>
-            <View
-              style={[
-                styles.pill,
-                { backgroundColor: withAlpha(theme.accent, 0.14), borderColor: theme.accent },
-              ]}
-            >
-              <ThemedText variant="smallBold" style={{ color: theme.accent }}>
-                Username found
-              </ThemedText>
-            </View>
-            <View
-              style={[
-                styles.pill,
-                { backgroundColor: withAlpha(theme.textMuted, 0.12), borderColor: theme.border },
-              ]}
-            >
-              <ThemedText variant="smallBold" themeColor="textMuted">
-                Ownership unverified
-              </ThemedText>
-            </View>
-            {fromCache ? (
-              <ThemedText variant="small" themeColor="warning">
-                Cached
-              </ThemedText>
-            ) : null}
-            <ThemedText variant="small" themeColor="textMuted">
-              Fetched {formatSyncTime(snapshot.profileFetchedAt)}
-            </ThemedText>
-          </View>
-
           <View style={styles.statsGrid}>
             <Metric
               label="Solved"
@@ -203,16 +163,16 @@ export function LeetCodeCard({ compact = false }: { compact?: boolean }) {
           </View>
 
           {!compact && snapshot.recentAccepted.length > 0 ? (
-            <View style={styles.recentSection}>
+            <View style={[styles.recentSection, { borderTopColor: theme.border }]}>
               <ThemedText variant="label" themeColor="textMuted">
                 Recent accepted
               </ThemedText>
               {snapshot.recentAccepted.slice(0, 5).map((sub) => (
                 <View key={sub.id} style={styles.recentRow}>
-                  <ThemedText variant="smallBold" numberOfLines={1} style={styles.recentTitle}>
+                  <ThemedText variant="smallBold" numberOfLines={1} style={styles.flex1}>
                     {sub.title}
                   </ThemedText>
-                  <ThemedText variant="small" themeColor="textMuted">
+                  <ThemedText variant="code" themeColor="textMuted">
                     {formatSyncTime(sub.submittedAt)}
                   </ThemedText>
                 </View>
@@ -220,15 +180,18 @@ export function LeetCodeCard({ compact = false }: { compact?: boolean }) {
             </View>
           ) : null}
 
-          {!compact ? (
+          <View style={[styles.footer, { borderTopColor: theme.border }]}>
             <ThemedText variant="small" themeColor="textMuted">
-              Source: LeetCode public GraphQL (unofficial endpoint; availability may vary).
+              Public GraphQL · Ownership unverified{fromCache ? ' · Cached' : ''}
             </ThemedText>
-          ) : null}
+            <ThemedText variant="code" themeColor="textMuted">
+              {formatSyncTime(snapshot.profileFetchedAt)}
+            </ThemedText>
+          </View>
         </>
-      ) : status !== 'loading' ? (
-        <ThemedText variant="small" themeColor="textSecondary">
-          Tap Sync to fetch public stats for this username from LeetCode.
+      ) : status !== 'loading' && !error ? (
+        <ThemedText variant="small" themeColor="textMuted">
+          Tap Fetch to pull public solved counts and contest ranking.
         </ThemedText>
       ) : null}
     </View>
@@ -241,7 +204,7 @@ function Metric({ label, value, hint }: { label: string; value: string; hint: st
       <ThemedText variant="label" themeColor="textMuted">
         {label}
       </ThemedText>
-      <ThemedText variant="subtitle">{value}</ThemedText>
+      <ThemedText variant="metric">{value}</ThemedText>
       <ThemedText variant="small" themeColor="textSecondary" numberOfLines={1}>
         {hint}
       </ThemedText>
@@ -253,8 +216,8 @@ const styles = StyleSheet.create({
   card: {
     borderWidth: StyleSheet.hairlineWidth,
     borderRadius: Radius.lg,
-    padding: Spacing.three,
-    gap: Spacing.two,
+    padding: 14,
+    gap: 12,
   },
   header: {
     flexDirection: 'row',
@@ -268,17 +231,17 @@ const styles = StyleSheet.create({
     gap: Spacing.two,
     flexShrink: 1,
   },
-  linkButton: {
-    paddingVertical: Spacing.one,
-    paddingHorizontal: Spacing.two,
+  actionTextBtn: {
+    paddingVertical: 2,
+    paddingHorizontal: 6,
   },
-  refreshBtn: {
+  syncBtn: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: Spacing.one,
-    borderRadius: Radius.pill,
-    paddingVertical: Spacing.one,
-    paddingHorizontal: Spacing.two + 2,
+    gap: 5,
+    borderRadius: Radius.xs,
+    paddingVertical: 5,
+    paddingHorizontal: 10,
   },
   loadingRow: {
     flexDirection: 'row',
@@ -286,34 +249,23 @@ const styles = StyleSheet.create({
     gap: Spacing.two,
   },
   notice: {
-    borderWidth: StyleSheet.hairlineWidth,
-    borderRadius: Radius.sm,
-    paddingVertical: Spacing.one + 2,
-    paddingHorizontal: Spacing.two,
-  },
-  metaRow: {
-    flexDirection: 'row',
-    flexWrap: 'wrap',
-    alignItems: 'center',
-    gap: Spacing.two,
-  },
-  pill: {
-    borderWidth: StyleSheet.hairlineWidth,
-    borderRadius: Radius.pill,
-    paddingVertical: 2,
-    paddingHorizontal: Spacing.two,
+    borderLeftWidth: 2,
+    borderRadius: Radius.xs,
+    paddingVertical: 8,
+    paddingHorizontal: 10,
   },
   statsGrid: {
     flexDirection: 'row',
-    gap: Spacing.two,
+    gap: 12,
   },
   metric: {
     flex: 1,
     gap: 2,
   },
   recentSection: {
-    gap: Spacing.one,
-    paddingTop: Spacing.one,
+    gap: 6,
+    borderTopWidth: StyleSheet.hairlineWidth,
+    paddingTop: 10,
   },
   recentRow: {
     flexDirection: 'row',
@@ -321,10 +273,18 @@ const styles = StyleSheet.create({
     justifyContent: 'space-between',
     gap: Spacing.two,
   },
-  recentTitle: {
+  flex1: {
     flex: 1,
   },
+  footer: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: Spacing.two,
+    borderTopWidth: StyleSheet.hairlineWidth,
+    paddingTop: 10,
+  },
   pressed: {
-    opacity: 0.7,
+    opacity: 0.72,
   },
 });
