@@ -1,3 +1,4 @@
+import { Platform } from 'react-native';
 import { trimContestHistory } from '@/platforms/contests/normalize';
 import type { ContestItem, ContestSnapshot } from '@/platforms/contests/types';
 import { DEFAULT_LEETCODE_TIMEOUT_MS, LEETCODE_GRAPHQL_URL } from '@/platforms/leetcode/api';
@@ -66,6 +67,12 @@ export async function fetchLeetCodeContests(
   options: { fetchImpl?: typeof fetch; timeoutMs?: number } = {},
 ): Promise<ContestSnapshot> {
   const fetchImpl = options.fetchImpl ?? fetch;
+  // Avoid firing doomed CORS preflight requests in browsers (Android/iOS work directly).
+  if (Platform.OS === 'web' && !options.fetchImpl) {
+    throw new Error(
+      'LeetCode blocks browser requests (CORS). Open CodeClimb on Android or iOS to load LeetCode contests.',
+    );
+  }
   const timeoutMs = options.timeoutMs ?? DEFAULT_LEETCODE_TIMEOUT_MS;
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), timeoutMs);
@@ -84,6 +91,11 @@ export async function fetchLeetCodeContests(
   } catch (cause) {
     if (cause instanceof Error && cause.name === 'AbortError') {
       throw new Error('LeetCode contests request timed out.');
+    }
+    if (Platform.OS === 'web') {
+      throw new Error(
+        'LeetCode blocks browser requests (CORS). Open CodeClimb on Android or iOS to load LeetCode contests.',
+      );
     }
     throw new Error('Could not reach LeetCode.');
   } finally {

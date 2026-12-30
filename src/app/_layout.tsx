@@ -4,8 +4,8 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { useNetworkState } from 'expo-network';
 import { StatusBar } from 'expo-status-bar';
 import { SQLiteProvider, useSQLiteContext } from 'expo-sqlite';
-import { Suspense, useEffect, useMemo, useRef } from 'react';
-import { ActivityIndicator, StyleSheet, View } from 'react-native';
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { ActivityIndicator, Platform, StyleSheet, Text, View } from 'react-native';
 
 import { recordProgressSnapshot } from '@/analytics/snapshots';
 import { DATABASE_NAME, migrateDatabase } from '@/db';
@@ -19,7 +19,9 @@ import { useLeetCodeStore } from '@/store/leetcode';
 import { useRemindersStore } from '@/store/reminders';
 import { useSettingsStore } from '@/store/settings';
 
-configureNotificationHandler();
+if (Platform.OS !== 'web') {
+  configureNotificationHandler();
+}
 
 const queryClient = new QueryClient({
   defaultOptions: {
@@ -34,6 +36,7 @@ const queryClient = new QueryClient({
 export default function RootLayout() {
   const scheme = useColorSchemePreference();
   const theme = useTheme();
+  const [dbError, setDbError] = useState<Error | null>(null);
 
   const navTheme = useMemo(() => {
     const base = scheme === 'dark' ? DarkTheme : DefaultTheme;
@@ -50,14 +53,31 @@ export default function RootLayout() {
     };
   }, [scheme, theme]);
 
+  if (dbError) {
+    return (
+      <ThemeProvider value={navTheme}>
+        <View style={[styles.loading, styles.dbError, { backgroundColor: theme.background }]}>
+          <Text style={[styles.dbErrorTitle, { color: theme.text }]}>Database already open</Text>
+          <Text style={[styles.dbErrorText, { color: theme.textSecondary }]}>
+            {Platform.OS === 'web'
+              ? 'Close any other open CodeClimb browser tabs and reload this page.'
+              : dbError.message}
+          </Text>
+        </View>
+      </ThemeProvider>
+    );
+  }
+
   return (
     <ThemeProvider value={navTheme}>
       <QueryClientProvider client={queryClient}>
-        <Suspense fallback={<DatabaseLoading />}>
-          <SQLiteProvider databaseName={DATABASE_NAME} onInit={migrateDatabase} useSuspense>
-            <AppShell />
-          </SQLiteProvider>
-        </Suspense>
+        <SQLiteProvider
+          databaseName={DATABASE_NAME}
+          onInit={migrateDatabase}
+          onError={(err) => setDbError(err)}
+        >
+          <AppShell />
+        </SQLiteProvider>
       </QueryClientProvider>
     </ThemeProvider>
   );
@@ -133,6 +153,9 @@ function AppShell() {
 
   // Open Contests tab when user taps a local contest reminder notification.
   useEffect(() => {
+    if (Platform.OS === 'web') {
+      return;
+    }
     const subscription = Notifications.addNotificationResponseReceivedListener((response) => {
       const route = response.notification.request.content.data?.route;
       if (route === '/contests') {
@@ -295,20 +318,22 @@ function AppShell() {
   );
 }
 
-function DatabaseLoading() {
-  const theme = useTheme();
-
-  return (
-    <View style={[styles.loading, { backgroundColor: theme.background }]}>
-      <ActivityIndicator color={theme.accent} />
-    </View>
-  );
-}
-
 const styles = StyleSheet.create({
   loading: {
     flex: 1,
     alignItems: 'center',
     justifyContent: 'center',
+  },
+  dbError: {
+    padding: 24,
+    gap: 8,
+  },
+  dbErrorTitle: {
+    fontSize: 18,
+    fontWeight: '700',
+  },
+  dbErrorText: {
+    fontSize: 14,
+    textAlign: 'center',
   },
 });

@@ -1,3 +1,4 @@
+import { Platform } from 'react-native';
 import type { LeetCodeErrorKind } from './types';
 
 /**
@@ -108,6 +109,13 @@ export async function fetchLeetCodeProfile(
   }
 
   const fetchImpl = options.fetchImpl ?? fetch;
+  // Avoid firing doomed CORS preflight requests in browsers (Android/iOS work directly).
+  if (Platform.OS === 'web' && !options.fetchImpl) {
+    throw new LeetCodeApiError(
+      'LeetCode blocks browser requests (CORS). Run on Android or iOS (Expo Go / dev build) to sync LeetCode.',
+      'network',
+    );
+  }
   const timeoutMs = options.timeoutMs ?? DEFAULT_LEETCODE_TIMEOUT_MS;
   const url = options.url ?? LEETCODE_GRAPHQL_URL;
   const recentLimit = options.recentLimit ?? DEFAULT_RECENT_LIMIT;
@@ -132,6 +140,12 @@ export async function fetchLeetCodeProfile(
   } catch (cause) {
     if (cause instanceof Error && cause.name === 'AbortError') {
       throw new LeetCodeApiError('LeetCode request timed out. Please try again.', 'timeout');
+    }
+    if (Platform.OS === 'web') {
+      throw new LeetCodeApiError(
+        'LeetCode blocks browser requests (CORS). Run on Android or iOS (Expo Go / dev build) to sync LeetCode.',
+        'network',
+      );
     }
     throw new LeetCodeApiError(
       'Could not reach LeetCode. Check your internet connection.',
