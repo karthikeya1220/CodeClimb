@@ -5,6 +5,7 @@ import { ThemedText } from './themed-text';
 
 import { Radius, Shadow } from '@/constants/theme';
 import { useColorSchemePreference, useTheme } from '@/hooks/use-theme';
+import { hapticTick } from '@/utils/haptics';
 
 export interface SegmentedOption<T extends string> {
   value: T;
@@ -42,7 +43,10 @@ export function SegmentedControl<T extends string>({
         return (
           <PressableScale
             key={option.value}
-            onPress={() => onChange(option.value)}
+            onPress={() => {
+              if (!selected) hapticTick();
+              onChange(option.value);
+            }}
             pressedScale={0.96}
             containerStyle={styles.slot}
             accessibilityRole="tab"

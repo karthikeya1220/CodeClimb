@@ -7,6 +7,7 @@ import { GlassSurface } from './surface';
 
 import { Radius, Shadow } from '@/constants/theme';
 import { useColorSchemePreference, useTheme } from '@/hooks/use-theme';
+import { hapticTick } from '@/utils/haptics';
 
 /**
  * Reference-accurate floating pill tab bar:
@@ -52,6 +53,7 @@ export function GlassTabBar({
                     canPreventDefault: true,
                   });
                   if (!focused && !event.defaultPrevented) {
+                    hapticTick();
                     navigateToTab(route.key);
                   }
                 }}

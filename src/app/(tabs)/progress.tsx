@@ -1,9 +1,11 @@
 import { router } from 'expo-router';
 import { useSQLiteContext } from 'expo-sqlite';
-import { BarChart3, Download, Pencil } from 'lucide-react-native';
-import { useEffect, useMemo, useState } from 'react';
-import { Pressable, Share, StyleSheet, View } from 'react-native';
-import Svg, { Circle, Polyline } from 'react-native-svg';
+import { BarChart3, Download, Pencil, Share2, X } from 'lucide-react-native';
+import { useEffect, useMemo, useRef, useState, type ComponentRef } from 'react';
+import { Modal, Platform, Pressable, Share, StyleSheet, View } from 'react-native';
+import * as Sharing from 'expo-sharing';
+import ViewShot from 'react-native-view-shot';
+import Svg, { Circle, Line, Polyline } from 'react-native-svg';
 
 import { computeLeetCodeProgress } from '@/analytics/engine';
 import { loadProgressSnapshots, type ProgressSnapshotRecord } from '@/analytics/snapshots';
@@ -12,16 +14,20 @@ import { CircleButton } from '@/components/circle-button';
 import { FocusDonut } from '@/components/focus-donut';
 import { ListRow } from '@/components/list-row';
 import { ProgressBar } from '@/components/progress-bar';
+import { ProgressPoster, type PosterTheme } from '@/components/progress-poster';
+import { RollingNumber } from '@/components/rolling-number';
 import { ScreenContainer } from '@/components/screen-container';
 import { SectionHeader } from '@/components/section-header';
 import { SegmentedControl, type SegmentedOption } from '@/components/segmented-control';
 import { EmptyState } from '@/components/states';
 import { Card } from '@/components/surface';
 import { ThemedText } from '@/components/themed-text';
+import { Radius } from '@/constants/theme';
 import { useTheme } from '@/hooks/use-theme';
 import { useAuthStore } from '@/store/auth';
 import { useDataStore } from '@/store/data';
 import { useLeetCodeStore } from '@/store/leetcode';
+import { hapticImpact, hapticTick } from '@/utils/haptics';
 
 type RangeKey = '7d' | '14d' | 'all';
 
@@ -44,6 +50,10 @@ export default function ProgressScreen() {
   const [nowMs] = useState(() => Date.now());
   const [range, setRange] = useState<RangeKey>('14d');
   const [snapshots, setSnapshots] = useState<ProgressSnapshotRecord[]>([]);
+  const [posterOpen, setPosterOpen] = useState(false);
+  const [posterTheme, setPosterTheme] = useState<PosterTheme>('dark');
+  const posterRef = useRef<ComponentRef<typeof ViewShot> | null>(null);
+  const profile = useDataStore((state) => state.profile);
 
   useEffect(() => {
     if (!authUser) return;
@@ -163,27 +173,45 @@ export default function ProgressScreen() {
       title="Progress"
       tabBarSpace
       trailing={
-        <CircleButton
-          size={40}
-          onPress={() => void handleExport()}
-          accessibilityLabel="Export progress backup JSON"
-        >
-          <Download size={17} color={theme.strong} strokeWidth={1.75} />
-        </CircleButton>
+        <View style={styles.headerActions}>
+          <CircleButton
+            size={40}
+            onPress={() => {
+              hapticImpact();
+              setPosterOpen(true);
+            }}
+            accessibilityLabel="Share progress card"
+          >
+            <Share2 size={17} color={theme.strong} strokeWidth={1.75} />
+          </CircleButton>
+          <CircleButton
+            size={40}
+            onPress={() => void handleExport()}
+            accessibilityLabel="Export progress backup JSON"
+          >
+            <Download size={17} color={theme.strong} strokeWidth={1.75} />
+          </CircleButton>
+        </View>
       }
     >
-      {/* 3 sculpted metric tiles */}
+      {/* 3 sculpted metric tiles with animated rolling numerals */}
       <View style={styles.tileGrid}>
         <Card style={styles.tile}>
-          <ThemedText variant="display">{difficulty ? difficulty.total : '—'}</ThemedText>
+          {difficulty ? (
+            <RollingNumber value={difficulty.total} variant="display" />
+          ) : (
+            <ThemedText variant="display">—</ThemedText>
+          )}
           <ThemedText variant="eyebrow" themeColor="muted">
             Solved
           </ThemedText>
         </Card>
         <Card style={styles.tile}>
-          <ThemedText variant="display">
-            {contest?.rating !== null && contest?.rating !== undefined ? contest.rating : '—'}
-          </ThemedText>
+          {contest?.rating !== null && contest?.rating !== undefined ? (
+            <RollingNumber value={contest.rating} variant="display" />
+          ) : (
+            <ThemedText variant="display">—</ThemedText>
+          )}
           <ThemedText variant="eyebrow" themeColor="muted">
             Rating
           </ThemedText>
@@ -373,6 +401,83 @@ export default function ProgressScreen() {
           ))}
         </View>
       ) : null}
+
+      {/* Shareable sculpted progress poster modal */}
+      <Modal
+        visible={posterOpen}
+        transparent
+        animationType="fade"
+        onRequestClose={() => setPosterOpen(false)}
+      >
+        <View style={styles.modalBackdrop}>
+          <View style={[styles.modalSheet, { backgroundColor: theme.backgroundElement }]}>
+            <View style={styles.modalHeader}>
+              <ThemedText variant="section">Share progress</ThemedText>
+              <CircleButton
+                size={34}
+                onPress={() => setPosterOpen(false)}
+                accessibilityLabel="Close share modal"
+              >
+                <X size={16} color={theme.strong} strokeWidth={1.8} />
+              </CircleButton>
+            </View>
+
+            <SegmentedControl
+              options={[
+                { value: 'dark', label: 'Obsidian' },
+                { value: 'ivory', label: 'Ivory' },
+              ]}
+              value={posterTheme}
+              onChange={(next) => setPosterTheme(next)}
+              accessibilityLabel="Poster theme"
+            />
+
+            <View style={styles.posterPreview}>
+              <ViewShot ref={posterRef} options={{ format: 'png', quality: 1 }}>
+                <ProgressPoster
+                  posterTheme={posterTheme}
+                  displayName={profile?.displayName ?? lcSnapshot.username}
+                  username={lcSnapshot.username}
+                  totalSolved={difficulty?.total ?? 0}
+                  easy={difficulty?.easy ?? 0}
+                  medium={difficulty?.medium ?? 0}
+                  hard={difficulty?.hard ?? 0}
+                  streakDays={activity.currentStreakDays ?? 0}
+                  rating={contest?.rating ?? null}
+                  series={activity.dailySeries}
+                  ratingPoints={ratingPoints.map((p) => p.rating)}
+                />
+              </ViewShot>
+            </View>
+
+            <Pressable
+              onPress={async () => {
+                hapticImpact();
+                if (Platform.OS !== 'web' && posterRef.current?.capture) {
+                  try {
+                    const uri = await posterRef.current.capture();
+                    if (await Sharing.isAvailableAsync()) {
+                      await Sharing.shareAsync(uri, { mimeType: 'image/png' });
+                      return;
+                    }
+                  } catch {
+                    // Fallback to text share below.
+                  }
+                }
+                await Share.share({
+                  message: `CodeClimb · @${lcSnapshot.username} · ${difficulty?.total ?? 0} solved (E ${difficulty?.easy ?? 0} / M ${difficulty?.medium ?? 0} / H ${difficulty?.hard ?? 0})`,
+                });
+              }}
+              style={[styles.shareBtn, { backgroundColor: theme.primaryBg }]}
+            >
+              <Share2 size={15} color={theme.primaryText} strokeWidth={2} />
+              <ThemedText variant="smallBold" style={{ color: theme.primaryText }}>
+                Share image
+              </ThemedText>
+            </Pressable>
+          </View>
+        </View>
+      </Modal>
     </ScreenContainer>
   );
 }
@@ -380,8 +485,10 @@ export default function ProgressScreen() {
 function RatingTrendChart({ points }: { points: { date: string; rating: number }[] }) {
   const theme = useTheme();
   const width = 280;
-  const height = 90;
-  const pad = 10;
+  const height = 96;
+  const pad = 12;
+  const [chartWidth, setChartWidth] = useState(width);
+  const [activeIdx, setActiveIdx] = useState<number | null>(null);
 
   const minR = Math.min(...points.map((p) => p.rating));
   const maxR = Math.max(...points.map((p) => p.rating));
@@ -395,34 +502,73 @@ function RatingTrendChart({ points }: { points: { date: string; rating: number }
 
   const poly = coords.map((c) => `${c.x},${c.y}`).join(' ');
   const delta = points[points.length - 1].rating - points[0].rating;
+  const selected = activeIdx !== null ? coords[activeIdx] : null;
+
+  const pickIndexFromX = (locationX: number) => {
+    const ratio = Math.max(0, Math.min(1, locationX / Math.max(1, chartWidth)));
+    const next = Math.round(ratio * (points.length - 1));
+    if (next !== activeIdx) {
+      hapticTick();
+      setActiveIdx(next);
+    }
+  };
 
   return (
     <View style={styles.trendWrap}>
       <View style={styles.trendHeader}>
         <ThemedText variant="small" themeColor="muted">
-          {points[0].date} → {points[points.length - 1].date}
+          {selected
+            ? `${selected.date} · Rating ${selected.rating}`
+            : `${points[0].date} → ${points[points.length - 1].date}`}
         </ThemedText>
         <ThemedText
           variant="smallBold"
           style={{ color: delta >= 0 ? theme.success : theme.danger }}
         >
-          {delta >= 0 ? '+' : ''}
-          {delta}
+          {selected
+            ? `${selected.rating - points[0].rating >= 0 ? '+' : ''}${selected.rating - points[0].rating} vs start`
+            : `${delta >= 0 ? '+' : ''}${delta}`}
         </ThemedText>
       </View>
-      <Svg width="100%" height={height} viewBox={`0 0 ${width} ${height}`}>
-        <Polyline
-          points={poly}
-          fill="none"
-          stroke={theme.accentBlue}
-          strokeWidth={2}
-          strokeLinecap="round"
-          strokeLinejoin="round"
-        />
-        {coords.map((c) => (
-          <Circle key={c.date} cx={c.x} cy={c.y} r={3.2} fill={theme.accentBlue} />
-        ))}
-      </Svg>
+      <View
+        onLayout={(e) => setChartWidth(e.nativeEvent.layout.width)}
+        onStartShouldSetResponder={() => true}
+        onMoveShouldSetResponder={() => true}
+        onResponderGrant={(e) => pickIndexFromX(e.nativeEvent.locationX)}
+        onResponderMove={(e) => pickIndexFromX(e.nativeEvent.locationX)}
+        onResponderRelease={() => setActiveIdx(null)}
+      >
+        <Svg width="100%" height={height} viewBox={`0 0 ${width} ${height}`}>
+          {selected ? (
+            <Line
+              x1={selected.x}
+              y1={4}
+              x2={selected.x}
+              y2={height - 4}
+              stroke={theme.muted}
+              strokeWidth={1}
+              strokeDasharray="3 3"
+            />
+          ) : null}
+          <Polyline
+            points={poly}
+            fill="none"
+            stroke={theme.accentBlue}
+            strokeWidth={2}
+            strokeLinecap="round"
+            strokeLinejoin="round"
+          />
+          {coords.map((c, idx) => (
+            <Circle
+              key={c.date}
+              cx={c.x}
+              cy={c.y}
+              r={idx === activeIdx ? 5.5 : 3.2}
+              fill={theme.accentBlue}
+            />
+          ))}
+        </Svg>
+      </View>
     </View>
   );
 }
@@ -487,5 +633,40 @@ const styles = StyleSheet.create({
   notes: {
     gap: 4,
     paddingHorizontal: 2,
+  },
+  headerActions: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+  },
+  modalBackdrop: {
+    flex: 1,
+    backgroundColor: 'rgba(0,0,0,0.62)',
+    justifyContent: 'center',
+    alignItems: 'center',
+    padding: 20,
+  },
+  modalSheet: {
+    width: '100%',
+    maxWidth: 360,
+    borderRadius: Radius.xl,
+    padding: 18,
+    gap: 14,
+  },
+  modalHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+  },
+  posterPreview: {
+    alignItems: 'center',
+  },
+  shareBtn: {
+    height: 46,
+    borderRadius: Radius.pill,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 8,
   },
 });

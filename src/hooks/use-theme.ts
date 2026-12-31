@@ -1,6 +1,6 @@
 import { useColorScheme } from 'react-native';
 
-import { Colors, type ThemeColors } from '@/constants/theme';
+import { Colors, OledColors, type ThemeColors } from '@/constants/theme';
 import { useSettingsStore } from '@/store/settings';
 
 /**
@@ -19,5 +19,10 @@ export function useColorSchemePreference(): 'light' | 'dark' {
 
 /** Colors for the active theme. Read-only, never mutated by components. */
 export function useTheme(): ThemeColors {
-  return Colors[useColorSchemePreference()];
+  const scheme = useColorSchemePreference();
+  const oledMode = useSettingsStore((state) => state.settings.oledMode);
+  if (scheme === 'dark' && oledMode) {
+    return OledColors;
+  }
+  return Colors[scheme];
 }

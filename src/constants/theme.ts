@@ -136,6 +136,24 @@ export const Colors = {
 export type ThemeColors = typeof Colors.dark;
 export type ThemeColor = keyof typeof Colors.dark & keyof typeof Colors.light;
 
+/** True-black OLED sub-theme layered over Dark mode for late-night sessions. */
+export const OledColors: ThemeColors = {
+  ...Colors.dark,
+  background: '#000000',
+  backgroundElement: '#0E0E0F',
+  backgroundSelected: '#171719',
+  backgroundSecondary: '#080809',
+  elevated: '#141416',
+  darkSurface: '#141416',
+  track: '#1D1D20',
+  divider: '#1D1D20',
+  border: 'rgba(255, 255, 255, 0.06)',
+  borderStrong: 'rgba(255, 255, 255, 0.12)',
+  glassSurface: 'rgba(12, 12, 14, 0.94)',
+  glassBorder: 'rgba(255, 255, 255, 0.09)',
+  heat0: '#16181A',
+};
+
 export const Fonts = {
   regular: 'InterTight_400Regular',
   medium: 'InterTight_500Medium',

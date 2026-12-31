@@ -11,6 +11,8 @@ import {
   Plus,
   RefreshCw,
   RotateCcw,
+  Shield,
+  Timer,
   Trash2,
   User,
   X,
@@ -34,10 +36,12 @@ import { FocusDonut } from '@/components/focus-donut';
 import { ListRow } from '@/components/list-row';
 import { PlatformBadge } from '@/components/platform-badge';
 import { ProgressBar } from '@/components/progress-bar';
+import { RollingNumber } from '@/components/rolling-number';
 import { ScreenContainer } from '@/components/screen-container';
 import { SectionHeader } from '@/components/section-header';
 import { Skeleton } from '@/components/skeleton';
 import { Card, Divider } from '@/components/surface';
+import { SwipeRow } from '@/components/swipe-row';
 import { ThemedText } from '@/components/themed-text';
 import { Fonts, Radius, Spacing } from '@/constants/theme';
 import {
@@ -50,6 +54,7 @@ import {
 import { useTheme } from '@/hooks/use-theme';
 import { classifyContestPhase, formatCountdown } from '@/platforms/contests/normalize';
 import { computeReminderTimeUtc, makeContestKey } from '@/platforms/contests/reminders';
+import { syncSmartDailyReminder } from '@/platforms/contests/smart-reminders';
 import { buildLeetCodeHomeSummary, buildLeetCodeProblemUrl } from '@/platforms/summary';
 import { buildDailyRecommendations } from '@/recommendations/engine';
 import { useAuthStore } from '@/store/auth';
@@ -58,6 +63,8 @@ import { useDataStore } from '@/store/data';
 import { useLeetCodeStore } from '@/store/leetcode';
 import { useRemindersStore } from '@/store/reminders';
 import { useSettingsStore } from '@/store/settings';
+import { hapticImpact, hapticSuccess, hapticTick } from '@/utils/haptics';
+import { evaluateStreakProtection } from '@/utils/streak';
 
 const DAY_LABELS = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
 const QUICK_TASK_SUGGESTIONS = ['Solve 1 Medium', 'Review yesterday’s solution', 'Timed 30m drill'];
@@ -127,6 +134,8 @@ export default function HomeScreen() {
   const authUser = useAuthStore((state) => state.user);
   const accounts = useDataStore((state) => state.accounts);
   const dailyGoal = useSettingsStore((state) => state.settings.dailyGoal);
+  const restDay = useSettingsStore((state) => state.settings.restDay);
+  const smartReminderEnabled = useSettingsStore((state) => state.settings.smartReminderEnabled);
 
   const lcSnapshot = useLeetCodeStore((state) => state.snapshot);
   const lcFromCache = useLeetCodeStore((state) => state.fromCache);
@@ -248,6 +257,19 @@ export default function HomeScreen() {
     return map;
   }, [progress.activity.dailySeries]);
 
+  const activeDateKeys = useMemo(() => {
+    const keys = new Set<string>();
+    for (const point of progress.activity.dailySeries) {
+      if (point.uniqueSolved > 0) keys.add(point.dateKey);
+    }
+    return keys;
+  }, [progress.activity.dailySeries]);
+
+  const streakProtection = useMemo(
+    () => evaluateStreakProtection(activeDateKeys, restDay, 14, nowMs),
+    [activeDateKeys, restDay, nowMs],
+  );
+
   const weekDays = useMemo(() => {
     const dayOfWeek = (now.getDay() + 6) % 7;
     const start = new Date(now.getFullYear(), now.getMonth(), now.getDate() - dayOfWeek);
@@ -260,9 +282,11 @@ export default function HomeScreen() {
         dateKey,
         isToday: i === dayOfWeek,
         solved: activityByDate.get(dateKey) ?? 0,
+        isProtected: streakProtection.protectedDates.has(dateKey),
+        isRest: streakProtection.restDates.has(dateKey),
       };
     });
-  }, [now, activityByDate]);
+  }, [now, activityByDate, streakProtection]);
 
   const selectedDay = weekDays.find((d) => d.dateKey === selectedDayKey) ?? weekDays[0];
 
@@ -270,6 +294,15 @@ export default function HomeScreen() {
   const goalMet = solvedToday !== null && solvedToday >= dailyGoal;
   const activity = progress.activity;
   const nextRecommendation = daily.recommendations[0] ?? null;
+
+  // Keep local smart daily nudge synced with today's goal completion.
+  useEffect(() => {
+    void syncSmartDailyReminder({
+      enabled: smartReminderEnabled,
+      goalMetToday: goalMet,
+      dailyGoal,
+    });
+  }, [smartReminderEnabled, goalMet, dailyGoal]);
 
   // Pinned revision nudge: oldest accepted problem from the synced feed.
   const revisionCandidate = useMemo(() => {
@@ -349,10 +382,28 @@ export default function HomeScreen() {
             </ThemedText>
           </View>
           <View style={styles.headerActions}>
+            <CircleButton
+              size={40}
+              onPress={() => {
+                hapticImpact();
+                router.push({
+                  pathname: '/focus',
+                  params: nextRecommendation
+                    ? { title: nextRecommendation.title }
+                    : undefined,
+                });
+              }}
+              accessibilityLabel="Start Focus Mode"
+            >
+              <Timer size={17} color={theme.strong} strokeWidth={1.75} />
+            </CircleButton>
             {summary.linked ? (
               <CircleButton
                 size={40}
-                onPress={() => void handleSync()}
+                onPress={() => {
+                  hapticTick();
+                  void handleSync();
+                }}
                 disabled={lcSyncing}
                 accessibilityLabel="Sync LeetCode data"
               >
@@ -391,7 +442,10 @@ export default function HomeScreen() {
             return (
               <Pressable
                 key={item.dateKey}
-                onPress={() => setSelectedDayKey(item.dateKey)}
+                onPress={() => {
+                  hapticTick();
+                  setSelectedDayKey(item.dateKey);
+                }}
                 accessibilityRole="button"
                 accessibilityState={{ selected }}
                 accessibilityLabel={`${item.label} ${item.day}${item.solved > 0 ? `, ${item.solved} solved` : ''}`}
@@ -419,9 +473,18 @@ export default function HomeScreen() {
                 <View
                   style={[
                     styles.activityDot,
-                    {
-                      backgroundColor: item.solved > 0 ? theme.success : 'transparent',
-                    },
+                    item.solved > 0
+                      ? { backgroundColor: theme.success }
+                      : item.isProtected
+                        ? {
+                            backgroundColor: 'transparent',
+                            borderWidth: 1.5,
+                            borderColor: item.isRest ? theme.muted : theme.accentBlue,
+                            width: 6,
+                            height: 6,
+                            borderRadius: 3,
+                          }
+                        : { backgroundColor: 'transparent' },
                   ]}
                 />
               </Pressable>
@@ -476,18 +539,36 @@ export default function HomeScreen() {
 
             <View style={[styles.tileRow, { borderTopColor: theme.track }]}>
               <View style={styles.statTile}>
-                <ThemedText variant="metric">
-                  {activity.hasSubmissionData ? `${activity.currentStreakDays ?? 0}d` : '—'}
-                </ThemedText>
-                <ThemedText variant="eyebrow" themeColor="muted">
-                  Streak
-                </ThemedText>
+                {activity.hasSubmissionData ? (
+                  <RollingNumber
+                    value={Math.max(activity.currentStreakDays ?? 0, streakProtection.protectedStreak)}
+                    suffix="d"
+                    variant="metric"
+                  />
+                ) : (
+                  <ThemedText variant="metric">—</ThemedText>
+                )}
+                <View style={styles.streakLabelRow}>
+                  <ThemedText variant="eyebrow" themeColor="muted">
+                    Streak
+                  </ThemedText>
+                  {streakProtection.availableFreezes > 0 ? (
+                    <View style={styles.freezePill}>
+                      <Shield size={9} color={theme.accentBlue} strokeWidth={2.2} />
+                      <ThemedText variant="eyebrow" style={{ color: theme.accentBlue, fontSize: 9 }}>
+                        {streakProtection.availableFreezes}
+                      </ThemedText>
+                    </View>
+                  ) : null}
+                </View>
               </View>
               <View style={[styles.statDivider, { backgroundColor: theme.track }]} />
               <View style={styles.statTile}>
-                <ThemedText variant="metric">
-                  {activity.hasSubmissionData ? `${activity.weeklyUniqueSolved ?? 0}` : '—'}
-                </ThemedText>
+                {activity.hasSubmissionData ? (
+                  <RollingNumber value={activity.weeklyUniqueSolved ?? 0} variant="metric" />
+                ) : (
+                  <ThemedText variant="metric">—</ThemedText>
+                )}
                 <ThemedText
                   variant="eyebrow"
                   style={{
@@ -504,9 +585,11 @@ export default function HomeScreen() {
               </View>
               <View style={[styles.statDivider, { backgroundColor: theme.track }]} />
               <View style={styles.statTile}>
-                <ThemedText variant="metric">
-                  {summary.contestRating !== null ? String(summary.contestRating) : '—'}
-                </ThemedText>
+                {summary.contestRating !== null ? (
+                  <RollingNumber value={summary.contestRating} variant="metric" />
+                ) : (
+                  <ThemedText variant="metric">—</ThemedText>
+                )}
                 <ThemedText
                   variant="eyebrow"
                   style={{
@@ -788,6 +871,8 @@ function DailyChecklistSection({ userId, dateKey }: { userId: string | null; dat
   const handleToggle = async (item: ChecklistItem) => {
     if (!userId) return;
     const next = !item.done;
+    if (next) hapticSuccess();
+    else hapticTick();
     setItems((prev) => prev.map((row) => (row.id === item.id ? { ...row, done: next } : row)));
     await toggleChecklistTask(db, userId, item.id, next);
   };
@@ -884,47 +969,53 @@ function DailyChecklistSection({ userId, dateKey }: { userId: string | null; dat
           items.map((task, index) => (
             <View key={task.id}>
               {index > 0 || adding ? <Divider inset={48} /> : null}
-              <View style={styles.checkRow}>
-                <Pressable
-                  onPress={() => void handleToggle(task)}
-                  accessibilityRole="checkbox"
-                  accessibilityState={{ checked: task.done }}
-                  style={({ pressed }) => [styles.checkTap, pressed && styles.pressed]}
-                >
-                  <View
-                    style={[
-                      styles.checkCircle,
-                      {
-                        backgroundColor: task.done ? theme.accentBlue : 'transparent',
-                        borderColor: task.done ? theme.accentBlue : theme.muted,
-                      },
-                    ]}
+              <SwipeRow
+                onSwipeRight={() => void handleToggle(task)}
+                onSwipeLeft={() => void handleDelete(task.id)}
+                leftActionMode="delete"
+              >
+                <View style={[styles.checkRow, { backgroundColor: theme.backgroundElement }]}>
+                  <Pressable
+                    onPress={() => void handleToggle(task)}
+                    accessibilityRole="checkbox"
+                    accessibilityState={{ checked: task.done }}
+                    style={({ pressed }) => [styles.checkTap, pressed && styles.pressed]}
                   >
-                    {task.done ? <Check size={12} color="#FFFFFF" strokeWidth={2.5} /> : null}
-                  </View>
-                  <ThemedText
-                    variant="default"
-                    style={[
-                      styles.checkLabel,
-                      task.done
-                        ? { textDecorationLine: 'line-through', color: theme.muted }
-                        : undefined,
-                    ]}
-                    numberOfLines={2}
+                    <View
+                      style={[
+                        styles.checkCircle,
+                        {
+                          backgroundColor: task.done ? theme.accentBlue : 'transparent',
+                          borderColor: task.done ? theme.accentBlue : theme.muted,
+                        },
+                      ]}
+                    >
+                      {task.done ? <Check size={12} color="#FFFFFF" strokeWidth={2.5} /> : null}
+                    </View>
+                    <ThemedText
+                      variant="default"
+                      style={[
+                        styles.checkLabel,
+                        task.done
+                          ? { textDecorationLine: 'line-through', color: theme.muted }
+                          : undefined,
+                      ]}
+                      numberOfLines={2}
+                    >
+                      {task.title}
+                    </ThemedText>
+                  </Pressable>
+                  <Pressable
+                    onPress={() => void handleDelete(task.id)}
+                    hitSlop={8}
+                    accessibilityRole="button"
+                    accessibilityLabel={`Delete ${task.title}`}
+                    style={({ pressed }) => [styles.deleteBtn, pressed && styles.pressed]}
                   >
-                    {task.title}
-                  </ThemedText>
-                </Pressable>
-                <Pressable
-                  onPress={() => void handleDelete(task.id)}
-                  hitSlop={8}
-                  accessibilityRole="button"
-                  accessibilityLabel={`Delete ${task.title}`}
-                  style={({ pressed }) => [styles.deleteBtn, pressed && styles.pressed]}
-                >
-                  <Trash2 size={14} color={theme.muted} strokeWidth={1.75} />
-                </Pressable>
-              </View>
+                    <Trash2 size={14} color={theme.muted} strokeWidth={1.75} />
+                  </Pressable>
+                </View>
+              </SwipeRow>
             </View>
           ))
         )}
@@ -957,6 +1048,16 @@ const styles = StyleSheet.create({
     alignItems: 'baseline',
     justifyContent: 'space-between',
     gap: Spacing.two,
+  },
+  streakLabelRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+  },
+  freezePill: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 2,
   },
   weekStrip: {
     flexDirection: 'row',

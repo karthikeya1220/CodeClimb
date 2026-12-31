@@ -14,7 +14,7 @@ export type AppDatabase = Pick<
   'runAsync' | 'getFirstAsync' | 'getAllAsync' | 'withTransactionAsync'
 >;
 
-const DATABASE_VERSION = 11;
+const DATABASE_VERSION = 12;
 
 /**
  * Runs before `SQLiteProvider` renders the app. Bump `DATABASE_VERSION` and add
@@ -203,6 +203,39 @@ export async function migrateDatabase(db: SQLite.SQLiteDatabase): Promise<void> 
         rec_id TEXT NOT NULL,
         dismissed_at TEXT NOT NULL,
         PRIMARY KEY (user_id, rec_id)
+      );
+    `);
+  }
+
+  if (current <= 11) {
+    // v12: SM-2 spaced repetition columns on upsolve_items, focus sessions,
+    // and contest pre-flight checklist state.
+    await db.execAsync(`
+      ALTER TABLE upsolve_items ADD COLUMN ease_factor REAL NOT NULL DEFAULT 2.5;
+      ALTER TABLE upsolve_items ADD COLUMN interval_days INTEGER NOT NULL DEFAULT 1;
+      ALTER TABLE upsolve_items ADD COLUMN repetitions INTEGER NOT NULL DEFAULT 0;
+      ALTER TABLE upsolve_items ADD COLUMN last_reviewed_at TEXT;
+
+      CREATE TABLE IF NOT EXISTS focus_sessions (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        user_id TEXT NOT NULL,
+        title TEXT NOT NULL,
+        target_minutes INTEGER NOT NULL,
+        elapsed_seconds INTEGER NOT NULL,
+        attempts INTEGER NOT NULL DEFAULT 0,
+        outcome TEXT NOT NULL CHECK (outcome IN ('solved', 'partial', 'upsolve')),
+        created_at TEXT NOT NULL
+      );
+      CREATE INDEX IF NOT EXISTS focus_sessions_user_idx
+        ON focus_sessions (user_id, created_at);
+
+      CREATE TABLE IF NOT EXISTS contest_preflight (
+        user_id TEXT NOT NULL,
+        contest_id TEXT NOT NULL,
+        item_key TEXT NOT NULL,
+        done INTEGER NOT NULL DEFAULT 0,
+        updated_at TEXT NOT NULL,
+        PRIMARY KEY (user_id, contest_id, item_key)
       );
     `);
   }

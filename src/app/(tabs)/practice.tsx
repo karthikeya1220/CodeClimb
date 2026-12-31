@@ -1,3 +1,4 @@
+import { router } from 'expo-router';
 import { useQuery } from '@tanstack/react-query';
 import { useSQLiteContext } from 'expo-sqlite';
 import {
@@ -6,6 +7,7 @@ import {
   ChevronUp,
   ExternalLink,
   Filter,
+  Layers,
   Pause,
   Play,
   Plus,
@@ -38,8 +40,10 @@ import { SectionHeader } from '@/components/section-header';
 import { SegmentedControl, type SegmentedOption } from '@/components/segmented-control';
 import { EmptyState, ErrorState, LoadingState } from '@/components/states';
 import { Card, Divider } from '@/components/surface';
+import { SwipeRow } from '@/components/swipe-row';
 import { ThemedText } from '@/components/themed-text';
-import { Fonts, Radius, Spacing } from '@/constants/theme';
+import { Fonts, Radius, Spacing, withAlpha } from '@/constants/theme';
+import { evaluateRoadmapProgress } from '@/data/roadmap';
 import {
   addUpsolveItem,
   clearDismissedRecs,
@@ -47,9 +51,13 @@ import {
   dismissRec,
   loadDismissedRecs,
   loadUpsolveItems,
+  reviewUpsolveItem,
+  snoozeUpsolveItem,
   toggleUpsolveDone,
   type UpsolveItem,
 } from '@/db/upsolve';
+import { hapticImpact, hapticSuccess, hapticTick } from '@/utils/haptics';
+import { previewIntervalLabel, type Sm2Quality } from '@/utils/sm2';
 import { PROBLEMS_FIXTURE, TOPICS_FIXTURE } from '@/fixtures/problems';
 import { useTheme } from '@/hooks/use-theme';
 import type { LeetCodeSnapshot } from '@/platforms/leetcode/types';
@@ -366,12 +374,15 @@ export default function PracticeScreen() {
         )}
       </View>
 
-      {/* SQLite-persisted Upsolve & Revision queue */}
+      {/* SQLite-persisted SM-2 Upsolve & Revision queue */}
       <UpsolveRevisionSection
         userId={authUser?.id ?? null}
         lcSnapshot={lcSnapshot}
         searchQuery={normalizedSearch}
       />
+
+      {/* Offline Pattern Roadmap (Blind 75 / NeetCode style) */}
+      <PatternRoadmapSection lcSnapshot={lcSnapshot} />
 
       {/* Collapsible Sample LeetCode problem catalog */}
       <View style={styles.section}>
@@ -611,8 +622,26 @@ function UpsolveRevisionSection({
   const handleToggle = async (item: UpsolveItem) => {
     if (!userId) return;
     const next = !item.done;
+    if (next) hapticSuccess();
+    else hapticTick();
     setItems((prev) => prev.map((row) => (row.id === item.id ? { ...row, done: next } : row)));
     await toggleUpsolveDone(db, userId, item.id, next);
+  };
+
+  const handleReview = async (item: UpsolveItem, quality: Sm2Quality) => {
+    if (!userId) return;
+    hapticSuccess();
+    const updated = await reviewUpsolveItem(db, userId, item, quality);
+    setItems((prev) => prev.map((row) => (row.id === item.id ? updated : row)));
+  };
+
+  const handleSnooze = async (item: UpsolveItem) => {
+    if (!userId) return;
+    hapticImpact();
+    const nextDue = await snoozeUpsolveItem(db, userId, item, 1);
+    setItems((prev) =>
+      prev.map((row) => (row.id === item.id ? { ...row, dueDate: nextDue, done: false } : row)),
+    );
   };
 
   const handleDelete = async (id: number) => {
@@ -765,60 +794,121 @@ function UpsolveRevisionSection({
             </ThemedText>
           </View>
         ) : (
-          visibleItems.map((item, index) => (
-            <View key={item.id}>
-              {index > 0 ? <Divider inset={48} /> : null}
-              <View style={styles.checkRow}>
-                <Pressable
-                  onPress={() => void handleToggle(item)}
-                  accessibilityRole="checkbox"
-                  accessibilityState={{ checked: item.done }}
-                  style={({ pressed }) => [styles.checkTap, pressed && styles.pressed]}
+          visibleItems.map((item, index) => {
+            const isDue = !item.done && item.dueDate <= todayKey;
+            const sm2State = {
+              easeFactor: item.easeFactor,
+              intervalDays: item.intervalDays,
+              repetitions: item.repetitions,
+            };
+            return (
+              <View key={item.id}>
+                {index > 0 ? <Divider inset={48} /> : null}
+                <SwipeRow
+                  onSwipeRight={() => void handleToggle(item)}
+                  onSwipeLeft={() => void handleSnooze(item)}
+                  leftActionMode="snooze"
                 >
-                  <View
-                    style={[
-                      styles.checkCircle,
-                      {
-                        backgroundColor: item.done ? theme.accentBlue : 'transparent',
-                        borderColor: item.done ? theme.accentBlue : theme.muted,
-                      },
-                    ]}
-                  >
-                    {item.done ? <Check size={12} color="#FFFFFF" strokeWidth={2.5} /> : null}
-                  </View>
-                  <View style={styles.checkText}>
-                    <ThemedText
-                      variant="default"
-                      style={
-                        item.done
-                          ? { textDecorationLine: 'line-through', color: theme.muted }
-                          : undefined
-                      }
-                      numberOfLines={1}
-                    >
-                      {item.title}
-                    </ThemedText>
-                    <View style={styles.inlineMeta}>
-                      <DifficultyPill difficulty={item.difficulty} size="sm" />
-                      <ThemedText variant="small" themeColor="muted">
-                        {item.dueDate <= todayKey ? 'Due today' : `Due ${item.dueDate}`}
-                        {item.note ? ` · ${item.note}` : ''}
-                      </ThemedText>
+                  <View style={{ backgroundColor: theme.backgroundElement }}>
+                    <View style={styles.checkRow}>
+                      <Pressable
+                        onPress={() => void handleToggle(item)}
+                        accessibilityRole="checkbox"
+                        accessibilityState={{ checked: item.done }}
+                        style={({ pressed }) => [styles.checkTap, pressed && styles.pressed]}
+                      >
+                        <View
+                          style={[
+                            styles.checkCircle,
+                            {
+                              backgroundColor: item.done ? theme.accentBlue : 'transparent',
+                              borderColor: item.done ? theme.accentBlue : theme.muted,
+                            },
+                          ]}
+                        >
+                          {item.done ? <Check size={12} color="#FFFFFF" strokeWidth={2.5} /> : null}
+                        </View>
+                        <View style={styles.checkText}>
+                          <ThemedText
+                            variant="default"
+                            style={
+                              item.done
+                                ? { textDecorationLine: 'line-through', color: theme.muted }
+                                : undefined
+                            }
+                            numberOfLines={1}
+                          >
+                            {item.title}
+                          </ThemedText>
+                          <View style={styles.inlineMeta}>
+                            <DifficultyPill difficulty={item.difficulty} size="sm" />
+                            <ThemedText variant="small" themeColor="muted">
+                              {isDue ? 'Due today' : `Due ${item.dueDate}`} · R{item.reviewRound}
+                              {item.note ? ` · ${item.note}` : ''}
+                            </ThemedText>
+                          </View>
+                        </View>
+                      </Pressable>
+                      <Pressable
+                        onPress={() =>
+                          router.push({
+                            pathname: '/focus',
+                            params: { title: item.title, difficulty: item.difficulty },
+                          })
+                        }
+                        hitSlop={6}
+                        accessibilityRole="button"
+                        accessibilityLabel={`Focus on ${item.title}`}
+                        style={({ pressed }) => [styles.deleteBtn, pressed && styles.pressed]}
+                      >
+                        <Timer size={14} color={theme.muted} strokeWidth={1.75} />
+                      </Pressable>
+                      <Pressable
+                        onPress={() => void handleDelete(item.id)}
+                        hitSlop={8}
+                        accessibilityRole="button"
+                        accessibilityLabel={`Delete ${item.title}`}
+                        style={({ pressed }) => [styles.deleteBtn, pressed && styles.pressed]}
+                      >
+                        <Trash2 size={14} color={theme.muted} strokeWidth={1.75} />
+                      </Pressable>
                     </View>
+                    {isDue ? (
+                      <View style={styles.sm2Row}>
+                        {(
+                          [
+                            { q: 0, label: 'Again', color: theme.danger },
+                            { q: 3, label: 'Hard', color: theme.warning },
+                            { q: 4, label: 'Good', color: theme.accentBlue },
+                            { q: 5, label: 'Easy', color: theme.success },
+                          ] as const
+                        ).map((btn) => (
+                          <Pressable
+                            key={btn.q}
+                            onPress={() => void handleReview(item, btn.q)}
+                            accessibilityRole="button"
+                            accessibilityLabel={`Rate recall ${btn.label}`}
+                            style={({ pressed }) => [
+                              styles.sm2Btn,
+                              { backgroundColor: withAlpha(btn.color, 0.13) },
+                              pressed && styles.pressed,
+                            ]}
+                          >
+                            <ThemedText
+                              variant="eyebrow"
+                              style={{ color: btn.color, fontSize: 10 }}
+                            >
+                              {btn.label} · {previewIntervalLabel(sm2State, btn.q)}
+                            </ThemedText>
+                          </Pressable>
+                        ))}
+                      </View>
+                    ) : null}
                   </View>
-                </Pressable>
-                <Pressable
-                  onPress={() => void handleDelete(item.id)}
-                  hitSlop={8}
-                  accessibilityRole="button"
-                  accessibilityLabel={`Delete ${item.title}`}
-                  style={({ pressed }) => [styles.deleteBtn, pressed && styles.pressed]}
-                >
-                  <Trash2 size={14} color={theme.muted} strokeWidth={1.75} />
-                </Pressable>
+                </SwipeRow>
               </View>
-            </View>
-          ))
+            );
+          })
         )}
       </Card>
     </View>
@@ -977,7 +1067,149 @@ const styles = StyleSheet.create({
   deleteBtn: {
     padding: 6,
   },
+  sm2Row: {
+    flexDirection: 'row',
+    gap: 6,
+    paddingHorizontal: 16,
+    paddingBottom: 12,
+  },
+  sm2Btn: {
+    flex: 1,
+    paddingVertical: 6,
+    borderRadius: Radius.sm,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
   pressed: {
     opacity: 0.6,
+  },
+});
+
+function PatternRoadmapSection({ lcSnapshot }: { lcSnapshot: LeetCodeSnapshot | null }) {
+  const theme = useTheme();
+  const [open, setOpen] = useState(false);
+
+  const roadmap = useMemo(() => {
+    const slugs = (lcSnapshot?.recentAccepted ?? []).map((s) => s.titleSlug);
+    const titles = (lcSnapshot?.recentAccepted ?? []).map((s) => s.title);
+    return evaluateRoadmapProgress(slugs, titles);
+  }, [lcSnapshot]);
+
+  const totalSolved = roadmap.reduce((acc, r) => acc + r.solvedCount, 0);
+  const totalCount = roadmap.reduce((acc, r) => acc + r.totalCount, 0);
+
+  return (
+    <View style={styles.section}>
+      <Pressable
+        onPress={() => {
+          hapticTick();
+          setOpen((prev) => !prev);
+        }}
+        accessibilityRole="button"
+        accessibilityState={{ expanded: open }}
+        style={styles.catalogToggle}
+      >
+        <View style={styles.flex1}>
+          <View style={roadmapStyles.titleRow}>
+            <Layers size={16} color={theme.strong} strokeWidth={1.75} />
+            <ThemedText variant="section">Pattern roadmap</ThemedText>
+          </View>
+          <ThemedText variant="small" themeColor="muted">
+            Offline curated classics · {totalSolved}/{totalCount} matched in feed
+          </ThemedText>
+        </View>
+        {open ? (
+          <ChevronUp size={18} color={theme.muted} strokeWidth={1.75} />
+        ) : (
+          <ChevronDown size={18} color={theme.muted} strokeWidth={1.75} />
+        )}
+      </Pressable>
+
+      {open ? (
+        <Card padded={false}>
+          {roadmap.map((entry, idx) => (
+            <View key={entry.pattern.id}>
+              {idx > 0 ? <Divider /> : null}
+              <View style={roadmapStyles.patternRow}>
+                <View style={roadmapStyles.patternTop}>
+                  <ThemedText variant="heading">{entry.pattern.title}</ThemedText>
+                  <ThemedText variant="code" themeColor="muted">
+                    {entry.solvedCount}/{entry.totalCount}
+                  </ThemedText>
+                </View>
+                <ProgressBar
+                  value={entry.solvedCount}
+                  max={entry.totalCount}
+                  height={4}
+                  color={entry.solvedCount === entry.totalCount ? theme.success : theme.accentBlue}
+                />
+                <View style={roadmapStyles.patternFoot}>
+                  <ThemedText
+                    variant="small"
+                    themeColor="muted"
+                    numberOfLines={1}
+                    style={styles.flex1}
+                  >
+                    {entry.nextProblem
+                      ? `Next: ${entry.nextProblem.title}`
+                      : 'Pattern complete in feed'}
+                  </ThemedText>
+                  {entry.nextProblem ? (
+                    <Pressable
+                      onPress={() =>
+                        router.push({
+                          pathname: '/focus',
+                          params: {
+                            title: entry.nextProblem!.title,
+                            difficulty: entry.nextProblem!.difficulty,
+                          },
+                        })
+                      }
+                      style={[roadmapStyles.focusChip, { backgroundColor: theme.track }]}
+                    >
+                      <Timer size={12} color={theme.strong} strokeWidth={1.8} />
+                      <ThemedText variant="eyebrow" themeColor="strong">
+                        Focus
+                      </ThemedText>
+                    </Pressable>
+                  ) : null}
+                </View>
+              </View>
+            </View>
+          ))}
+        </Card>
+      ) : null}
+    </View>
+  );
+}
+
+const roadmapStyles = StyleSheet.create({
+  titleRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 7,
+  },
+  patternRow: {
+    paddingHorizontal: 16,
+    paddingVertical: 12,
+    gap: 8,
+  },
+  patternTop: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+  },
+  patternFoot: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+  },
+  focusChip: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+    paddingHorizontal: 8,
+    paddingVertical: 4,
+    borderRadius: Radius.pill,
   },
 });

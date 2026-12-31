@@ -79,9 +79,15 @@ export type ThemePreference = 'system' | 'dark' | 'light';
 
 export interface AppSettings {
   themePreference: ThemePreference;
+  /** True-black OLED sub-theme when dark mode is active. */
+  oledMode: boolean;
   /** Problems the user wants to solve per day. */
   dailyGoal: number;
   remindUpsolve: boolean;
+  /** Local adaptive daily nudge (auto-cancelled once daily goal is met). */
+  smartReminderEnabled: boolean;
+  /** Optional weekly scheduled rest day (0 = Sunday .. 6 = Saturday). */
+  restDay: number | null;
 }
 
 /* ------------------------------------------------------------------ */

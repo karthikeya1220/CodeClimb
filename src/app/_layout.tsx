@@ -252,6 +252,7 @@ function AppShell() {
         <Stack.Protected guard={signedIn && onboardingCompleted}>
           <Stack.Screen name="(tabs)" />
           <Stack.Screen name="accounts" />
+          <Stack.Screen name="focus" options={{ presentation: 'fullScreenModal' }} />
         </Stack.Protected>
       </Stack>
     </>

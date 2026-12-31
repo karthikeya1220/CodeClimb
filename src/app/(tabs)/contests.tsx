@@ -5,6 +5,7 @@ import {
   Bell,
   BellOff,
   CalendarDays,
+  Check,
   ChevronDown,
   ChevronUp,
   ExternalLink,
@@ -30,7 +31,11 @@ import { EmptyState, LoadingState, Notice } from '@/components/states';
 import { Card, Divider } from '@/components/surface';
 import { ThemedText } from '@/components/themed-text';
 import { Radius, Spacing, withAlpha } from '@/constants/theme';
+import { loadPreflightState, PREFLIGHT_ITEMS, togglePreflightItem } from '@/db/preflight';
+import { addUpsolveItem } from '@/db/upsolve';
 import { useTheme } from '@/hooks/use-theme';
+import { useAuthStore } from '@/store/auth';
+import { hapticSuccess, hapticTick } from '@/utils/haptics';
 import { isContestCacheExpired } from '@/platforms/contests/cache';
 import {
   classifyContestPhase,
@@ -126,6 +131,8 @@ export default function ContestsScreen() {
   const [refreshing, setRefreshing] = useState(false);
   const [expandedLeadKey, setExpandedLeadKey] = useState<string | null>(null);
   const [nowMs, setNowMs] = useState(() => Date.now());
+  const userId = useAuthStore((s) => s.user?.id ?? 'guest');
+  const [postMortemAdded, setPostMortemAdded] = useState<string | null>(null);
 
   useEffect(() => {
     const timer = setInterval(() => setNowMs(Date.now()), 1_000);
@@ -189,6 +196,13 @@ export default function ContestsScreen() {
 
   const featuredContest = phaseFilter === 'upcoming' ? (visibleContests[0] ?? null) : null;
   const remainingContests = featuredContest ? visibleContests.slice(1) : visibleContests;
+  const latestPastContest = useMemo(() => {
+    if (!slice.snapshot) return null;
+    const past = deduplicateContests(slice.snapshot.contests).filter(
+      (item) => classifyContestPhase(item.startAtUtc, item.endAtUtc, nowMs) === 'past',
+    );
+    return sortContestsForPhase(past, 'past')[0] ?? null;
+  }, [slice.snapshot, nowMs]);
 
   const freshnessLabel = slice.loading
     ? 'Syncing…'
@@ -358,6 +372,7 @@ export default function ContestsScreen() {
           {featuredContest ? (
             <FeaturedContestCard
               contest={featuredContest}
+              userId={userId}
               nowMs={nowMs}
               reminder={
                 reminders[makeContestKey(featuredContest.platform, featuredContest.id)] ?? null
@@ -434,6 +449,34 @@ export default function ContestsScreen() {
         />
       )}
 
+      {phaseFilter === 'past' && latestPastContest ? (
+        <Card style={styles.postMortemCard}>
+          <ThemedText variant="heading">Post-mortem</ThemedText>
+          <ThemedText variant="small" themeColor="muted">
+            Log the hardest problem from {latestPastContest.name} directly into your SM-2 upsolve
+            queue.
+          </ThemedText>
+          <Pressable
+            onPress={() => {
+              hapticSuccess();
+              void addUpsolveItem(db, userId, {
+                title: `${latestPastContest.name} Upsolve`,
+                difficulty: 'medium',
+                note: 'Contest post-mortem',
+                dueInDays: 1,
+              }).then(() => setPostMortemAdded(latestPastContest.id));
+            }}
+            style={[styles.postMortemBtn, { backgroundColor: theme.primaryBg }]}
+          >
+            <ThemedText variant="smallBold" style={{ color: theme.primaryText }}>
+              {postMortemAdded === latestPastContest.id
+                ? 'Queued for SM-2 tomorrow ✓'
+                : '+ Queue contest upsolve'}
+            </ThemedText>
+          </Pressable>
+        </Card>
+      ) : null}
+
       <ThemedText variant="small" themeColor="muted">
         LeetCode contest schedules use an undocumented public GraphQL endpoint. Local alerts stay on
         this device.
@@ -444,6 +487,7 @@ export default function ContestsScreen() {
 
 function FeaturedContestCard({
   contest,
+  userId,
   nowMs,
   reminder,
   alertsEnabled,
@@ -452,6 +496,7 @@ function FeaturedContestCard({
   onCancel,
 }: {
   contest: ContestItem;
+  userId: string;
   nowMs: number;
   reminder: ContestReminder | null;
   alertsEnabled: boolean;
@@ -459,19 +504,74 @@ function FeaturedContestCard({
   onSchedule: (lead: ReminderLeadMinutes) => void;
   onCancel: () => void;
 }) {
+  const db = useSQLiteContext();
   const theme = useTheme();
-  const parts = splitCountdownParts(Date.parse(contest.startAtUtc), nowMs);
+  const startMs = Date.parse(contest.startAtUtc);
+  const endMs = Date.parse(contest.endAtUtc);
+  const remainingMs = startMs - nowMs;
+  const parts = splitCountdownParts(startMs, nowMs);
   const canOpen = isSafeContestUrl(contest.platform, contest.url);
   const canRemind =
     alertsEnabled && computeReminderTimeUtc(contest.startAtUtc, defaultLead, nowMs) !== null;
 
+  // Ambient countdown glow shift: silver -> warm amber (<24h) -> vivid amber (<1h) -> emerald (Live)
+  const isLive = nowMs >= startMs && nowMs < endMs;
+  const glowColor = isLive
+    ? theme.success
+    : remainingMs < 3_600_000
+      ? '#F59E0B'
+      : remainingMs < 86_400_000
+        ? theme.warning
+        : '#A5E3B9';
+  const statusLabel = isLive
+    ? 'Live now'
+    : remainingMs < 3_600_000
+      ? 'Starting soon'
+      : remainingMs < 86_400_000
+        ? 'Today'
+        : 'Next contest';
+
+  const [preflightOpen, setPreflightOpen] = useState(false);
+  const [checkedKeys, setCheckedKeys] = useState<Set<string>>(() => new Set());
+
+  useEffect(() => {
+    let cancelled = false;
+    void loadPreflightState(db, userId, contest.id)
+      .then((set) => {
+        if (!cancelled) setCheckedKeys(set);
+      })
+      .catch(() => undefined);
+    return () => {
+      cancelled = true;
+    };
+  }, [db, userId, contest.id]);
+
+  const handleTogglePreflight = async (itemKey: string) => {
+    const next = !checkedKeys.has(itemKey);
+    if (next) hapticSuccess();
+    else hapticTick();
+    setCheckedKeys((prev) => {
+      const copy = new Set(prev);
+      if (next) copy.add(itemKey);
+      else copy.delete(itemKey);
+      return copy;
+    });
+    await togglePreflightItem(db, userId, contest.id, itemKey, next);
+  };
+
   return (
-    <Card tone="inverted" style={styles.heroCard}>
+    <Card
+      tone="inverted"
+      style={[
+        styles.heroCard,
+        { borderWidth: 1, borderColor: withAlpha(glowColor, isLive ? 0.55 : 0.28) },
+      ]}
+    >
       <View style={styles.heroTop}>
         <View style={styles.heroBadge}>
-          <View style={[styles.liveDot, { backgroundColor: theme.success }]} />
-          <ThemedText variant="label" style={{ color: '#A5E3B9' }}>
-            Next contest
+          <View style={[styles.liveDot, { backgroundColor: glowColor }]} />
+          <ThemedText variant="label" style={{ color: glowColor }}>
+            {statusLabel}
           </ThemedText>
         </View>
         <ThemedText variant="small" style={{ color: 'rgba(255,255,255,0.65)' }}>
@@ -503,7 +603,7 @@ function FeaturedContestCard({
             accessibilityRole="link"
             style={({ pressed }) => [
               styles.heroPrimaryBtn,
-              { backgroundColor: theme.success },
+              { backgroundColor: glowColor },
               pressed && styles.pressed,
             ]}
           >
@@ -515,7 +615,12 @@ function FeaturedContestCard({
         ) : null}
 
         <Pressable
-          onPress={() => router.push('/practice')}
+          onPress={() =>
+            router.push({
+              pathname: '/focus',
+              params: { title: `${contest.name} Warm-up`, minutes: '25' },
+            })
+          }
           accessibilityRole="button"
           style={({ pressed }) => [styles.heroGhostBtn, pressed && styles.pressed]}
         >
@@ -538,6 +643,59 @@ function FeaturedContestCard({
           </CircleButton>
         ) : null}
       </View>
+
+      {/* Contest Pre-Flight Ritual checklist */}
+      <Pressable
+        onPress={() => {
+          hapticTick();
+          setPreflightOpen((prev) => !prev);
+        }}
+        accessibilityRole="button"
+        style={styles.preflightToggle}
+      >
+        <ThemedText variant="label" style={{ color: 'rgba(255,255,255,0.72)' }}>
+          Pre-flight ritual · {checkedKeys.size}/{PREFLIGHT_ITEMS.length}
+        </ThemedText>
+        {preflightOpen ? (
+          <ChevronUp size={14} color="rgba(255,255,255,0.65)" />
+        ) : (
+          <ChevronDown size={14} color="rgba(255,255,255,0.65)" />
+        )}
+      </Pressable>
+      {preflightOpen ? (
+        <View style={styles.preflightList}>
+          {PREFLIGHT_ITEMS.map((item) => {
+            const done = checkedKeys.has(item.key);
+            return (
+              <Pressable
+                key={item.key}
+                onPress={() => void handleTogglePreflight(item.key)}
+                style={styles.preflightItem}
+              >
+                <View
+                  style={[
+                    styles.preflightCheck,
+                    done
+                      ? { backgroundColor: glowColor, borderColor: glowColor }
+                      : { borderColor: 'rgba(255,255,255,0.35)' },
+                  ]}
+                >
+                  {done ? <Check size={10} color="#0E1F14" strokeWidth={2.5} /> : null}
+                </View>
+                <ThemedText
+                  variant="small"
+                  style={{
+                    color: done ? 'rgba(255,255,255,0.48)' : 'rgba(255,255,255,0.88)',
+                    textDecorationLine: done ? 'line-through' : 'none',
+                  }}
+                >
+                  {item.label}
+                </ThemedText>
+              </Pressable>
+            );
+          })}
+        </View>
+      ) : null}
     </Card>
   );
 }
@@ -797,5 +955,39 @@ const styles = StyleSheet.create({
   },
   pressed: {
     opacity: 0.6,
+  },
+  preflightToggle: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    paddingTop: 10,
+    borderTopWidth: 1,
+    borderTopColor: 'rgba(255,255,255,0.10)',
+  },
+  preflightList: {
+    gap: 8,
+    paddingTop: 4,
+  },
+  preflightItem: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+  },
+  preflightCheck: {
+    width: 16,
+    height: 16,
+    borderRadius: 5,
+    borderWidth: 1.5,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  postMortemCard: {
+    gap: 10,
+  },
+  postMortemBtn: {
+    paddingVertical: 10,
+    borderRadius: Radius.pill,
+    alignItems: 'center',
+    justifyContent: 'center',
   },
 });

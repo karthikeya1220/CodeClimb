@@ -1,6 +1,7 @@
 import { toLocalDateKey } from '@/analytics/engine';
 import type { AppDatabase } from '@/db';
 import type { Difficulty } from '@/types';
+import { computeSm2, type Sm2Quality } from '@/utils/sm2';
 
 export interface UpsolveItem {
   id: number;
@@ -11,6 +12,10 @@ export interface UpsolveItem {
   /** Local date key `YYYY-MM-DD`. */
   dueDate: string;
   reviewRound: number;
+  easeFactor: number;
+  intervalDays: number;
+  repetitions: number;
+  lastReviewedAt: string | null;
   done: boolean;
   createdAt: string;
 }
@@ -23,6 +28,10 @@ interface UpsolveRow {
   note: string | null;
   due_date: string;
   review_round: number;
+  ease_factor?: number;
+  interval_days?: number;
+  repetitions?: number;
+  last_reviewed_at?: string | null;
   done: number;
   created_at: string;
 }
@@ -40,6 +49,10 @@ export async function loadUpsolveItems(db: AppDatabase, userId: string): Promise
     note: row.note,
     dueDate: row.due_date,
     reviewRound: row.review_round,
+    easeFactor: typeof row.ease_factor === 'number' ? row.ease_factor : 2.5,
+    intervalDays: typeof row.interval_days === 'number' ? row.interval_days : 1,
+    repetitions: typeof row.repetitions === 'number' ? row.repetitions : 0,
+    lastReviewedAt: row.last_reviewed_at ?? null,
     done: row.done === 1,
     createdAt: row.created_at,
   }));
@@ -83,6 +96,10 @@ export async function addUpsolveItem(
     note,
     dueDate,
     reviewRound: 1,
+    easeFactor: 2.5,
+    intervalDays: 1,
+    repetitions: 0,
+    lastReviewedAt: null,
     done: false,
     createdAt,
   };
@@ -100,6 +117,69 @@ export async function toggleUpsolveDone(
     id,
     userId,
   );
+}
+
+/**
+ * Applies an SM-2 recall rating to an upsolve item and schedules its next review.
+ */
+export async function reviewUpsolveItem(
+  db: AppDatabase,
+  userId: string,
+  item: UpsolveItem,
+  quality: Sm2Quality,
+  nowMs = Date.now(),
+): Promise<UpsolveItem> {
+  const next = computeSm2(
+    {
+      easeFactor: item.easeFactor,
+      intervalDays: item.intervalDays,
+      repetitions: item.repetitions,
+    },
+    quality,
+    nowMs,
+  );
+  const nextRound = item.reviewRound + 1;
+
+  await db.runAsync(
+    'UPDATE upsolve_items SET due_date = ?, review_round = ?, ease_factor = ?, interval_days = ?, repetitions = ?, last_reviewed_at = ?, done = 0 WHERE id = ? AND user_id = ?',
+    next.dueDate,
+    nextRound,
+    next.easeFactor,
+    next.intervalDays,
+    next.repetitions,
+    next.lastReviewedAt,
+    item.id,
+    userId,
+  );
+
+  return {
+    ...item,
+    dueDate: next.dueDate,
+    reviewRound: nextRound,
+    easeFactor: next.easeFactor,
+    intervalDays: next.intervalDays,
+    repetitions: next.repetitions,
+    lastReviewedAt: next.lastReviewedAt,
+    done: false,
+  };
+}
+
+/** Snoozes an upsolve item by `days` (default +1d). */
+export async function snoozeUpsolveItem(
+  db: AppDatabase,
+  userId: string,
+  item: UpsolveItem,
+  days = 1,
+  nowMs = Date.now(),
+): Promise<string> {
+  const dueDate = toLocalDateKey(nowMs + Math.max(1, days) * 86_400_000);
+  await db.runAsync(
+    'UPDATE upsolve_items SET due_date = ?, done = 0 WHERE id = ? AND user_id = ?',
+    dueDate,
+    item.id,
+    userId,
+  );
+  return dueDate;
 }
 
 export async function deleteUpsolveItem(

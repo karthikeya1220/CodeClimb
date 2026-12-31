@@ -18,6 +18,8 @@ import Animated, {
   ReduceMotion,
   useAnimatedStyle,
   useSharedValue,
+  withRepeat,
+  withSequence,
   withTiming,
 } from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -51,6 +53,7 @@ export function AuthShell({ title, topAction, children }: AuthShellProps) {
   const insets = useSafeAreaInsets();
   const formY = useSharedValue(12);
   const formOpacity = useSharedValue(0);
+  const waveShift = useSharedValue(0);
 
   useEffect(() => {
     formOpacity.set(
@@ -59,11 +62,34 @@ export function AuthShell({ title, topAction, children }: AuthShellProps) {
     formY.set(
       withTiming(0, { duration: 260, easing: EASE_OUT, reduceMotion: ReduceMotion.System }),
     );
-  }, [formOpacity, formY]);
+    // Subtle ambient horizontal wave drift respecting Reduced Motion.
+    waveShift.set(
+      withRepeat(
+        withSequence(
+          withTiming(-10, {
+            duration: 5200,
+            easing: Easing.inOut(Easing.sin),
+            reduceMotion: ReduceMotion.System,
+          }),
+          withTiming(10, {
+            duration: 5200,
+            easing: Easing.inOut(Easing.sin),
+            reduceMotion: ReduceMotion.System,
+          }),
+        ),
+        -1,
+        true,
+      ),
+    );
+  }, [formOpacity, formY, waveShift]);
 
   const formAnimatedStyle = useAnimatedStyle(() => ({
     opacity: formOpacity.get(),
     transform: [{ translateY: formY.get() }],
+  }));
+
+  const waveAnimatedStyle = useAnimatedStyle(() => ({
+    transform: [{ translateX: waveShift.get() }, { scaleX: 1.08 }],
   }));
 
   return (
@@ -107,14 +133,16 @@ export function AuthShell({ title, topAction, children }: AuthShellProps) {
             </View>
           </View>
 
-          {/* Organic curved transition wave (white -> obsidian) */}
+          {/* Organic curved transition wave with subtle ambient micro-parallax */}
           <View style={styles.waveWrap} pointerEvents="none">
-            <Svg width="100%" height={WAVE_HEIGHT} viewBox="0 0 390 84" preserveAspectRatio="none">
-              <Path
-                d="M0,0 L390,0 L390,4 C362,24 330,42 290,44 C250,46 226,78 184,78 C136,78 114,44 70,42 C40,40 18,30 0,20 Z"
-                fill="#FFFFFF"
-              />
-            </Svg>
+            <Animated.View style={[styles.waveInner, waveAnimatedStyle]}>
+              <Svg width="100%" height={WAVE_HEIGHT} viewBox="0 0 390 84" preserveAspectRatio="none">
+                <Path
+                  d="M0,0 L390,0 L390,4 C362,24 330,42 290,44 C250,46 226,78 184,78 C136,78 114,44 70,42 C40,40 18,30 0,20 Z"
+                  fill="#FFFFFF"
+                />
+              </Svg>
+            </Animated.View>
           </View>
 
           {/* Deep obsidian lower form area */}
@@ -367,6 +395,11 @@ const styles = StyleSheet.create({
     marginTop: -1,
     height: WAVE_HEIGHT,
     width: '100%',
+    overflow: 'hidden',
+  },
+  waveInner: {
+    width: '100%',
+    height: WAVE_HEIGHT,
   },
   formArea: {
     flex: 1,

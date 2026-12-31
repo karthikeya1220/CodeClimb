@@ -30,8 +30,21 @@ export interface FakeDb {
     checklist: ChecklistFakeRow[];
     upsolve: UpsolveFakeRow[];
     dismissed: Set<string>;
+    focusSessions: FocusFakeRow[];
+    preflight: Set<string>;
     ops: OpRow[];
   };
+}
+
+interface FocusFakeRow {
+  id: number;
+  user_id: string;
+  title: string;
+  target_minutes: number;
+  elapsed_seconds: number;
+  attempts: number;
+  outcome: string;
+  created_at: string;
 }
 
 interface UpsolveFakeRow {
@@ -42,6 +55,10 @@ interface UpsolveFakeRow {
   note: string | null;
   due_date: string;
   review_round: number;
+  ease_factor: number;
+  interval_days: number;
+  repetitions: number;
+  last_reviewed_at: string | null;
   done: number;
   created_at: string;
 }
@@ -82,6 +99,9 @@ export function createFakeDb(): FakeDb {
   const upsolve: UpsolveFakeRow[] = [];
   let nextUpsolveId = 1;
   const dismissed = new Set<string>();
+  const focusSessions: FocusFakeRow[] = [];
+  let nextFocusId = 1;
+  const preflight = new Set<string>();
   const ops: OpRow[] = [];
   let nextOpId = 1;
 
@@ -100,6 +120,8 @@ export function createFakeDb(): FakeDb {
       checklist,
       upsolve,
       dismissed,
+      focusSessions,
+      preflight,
       ops,
     },
 
@@ -266,11 +288,71 @@ export function createFakeDb(): FakeDb {
           note,
           due_date: dueDate,
           review_round: 1,
+          ease_factor: 2.5,
+          interval_days: 1,
+          repetitions: 0,
+          last_reviewed_at: null,
           done: 0,
           created_at: createdAt,
         };
         upsolve.push(row);
         return { lastInsertRowId: row.id, changes: 1 };
+      }
+
+      if (sql.includes('UPDATE upsolve_items SET due_date = ?, review_round = ?')) {
+        const [dueDate, reviewRound, easeFactor, intervalDays, repetitions, lastReviewedAt, id, userId] =
+          params as [string, number, number, number, number, string, number, string];
+        const row = upsolve.find((item) => item.id === id && item.user_id === userId);
+        if (row) {
+          row.due_date = dueDate;
+          row.review_round = reviewRound;
+          row.ease_factor = easeFactor;
+          row.interval_days = intervalDays;
+          row.repetitions = repetitions;
+          row.last_reviewed_at = lastReviewedAt;
+          row.done = 0;
+        }
+        return { lastInsertRowId: 0, changes: row ? 1 : 0 };
+      }
+
+      if (sql.includes('UPDATE upsolve_items SET due_date = ?, done = 0')) {
+        const [dueDate, id, userId] = params as [string, number, string];
+        const row = upsolve.find((item) => item.id === id && item.user_id === userId);
+        if (row) {
+          row.due_date = dueDate;
+          row.done = 0;
+        }
+        return { lastInsertRowId: 0, changes: row ? 1 : 0 };
+      }
+
+      // --- focus_sessions CRUD -------------------------------------------
+      if (sql.includes('INSERT INTO focus_sessions')) {
+        const [userId, title, targetMinutes, elapsedSeconds, attempts, outcome, createdAt] =
+          params as [string, string, number, number, number, string, string];
+        const row: FocusFakeRow = {
+          id: nextFocusId++,
+          user_id: userId,
+          title,
+          target_minutes: targetMinutes,
+          elapsed_seconds: elapsedSeconds,
+          attempts,
+          outcome,
+          created_at: createdAt,
+        };
+        focusSessions.push(row);
+        return { lastInsertRowId: row.id, changes: 1 };
+      }
+
+      // --- contest_preflight upsert --------------------------------------
+      if (sql.includes('INSERT INTO contest_preflight')) {
+        const [userId, contestId, itemKey, done] = params as [string, string, string, number];
+        const key = `${userId}|${contestId}|${itemKey}`;
+        if (done === 1) {
+          preflight.add(key);
+        } else {
+          preflight.delete(key);
+        }
+        return { lastInsertRowId: 0, changes: 1 };
       }
 
       if (sql.includes('UPDATE upsolve_items SET done = ?')) {
@@ -422,7 +504,7 @@ export function createFakeDb(): FakeDb {
       }
 
       if (sql.includes('PRAGMA user_version')) {
-        return { user_version: 11 } as unknown as T;
+        return { user_version: 12 } as unknown as T;
       }
 
       throw new Error(`FakeDb: unhandled getFirstAsync SQL: ${sql}`);
@@ -465,6 +547,22 @@ export function createFakeDb(): FakeDb {
           .sort(
             (a, b) => a.done - b.done || a.due_date.localeCompare(b.due_date) || a.id - b.id,
           ) as unknown as T[];
+      }
+
+      if (sql.includes('FROM focus_sessions WHERE user_id = ?')) {
+        const [userId, limit] = params as [string, number];
+        return focusSessions
+          .filter((item) => item.user_id === userId)
+          .sort((a, b) => b.id - a.id)
+          .slice(0, limit) as unknown as T[];
+      }
+
+      if (sql.includes('FROM contest_preflight WHERE user_id = ? AND contest_id = ?')) {
+        const [userId, contestId] = params as [string, string];
+        const prefix = `${userId}|${contestId}|`;
+        return [...preflight]
+          .filter((k) => k.startsWith(prefix))
+          .map((k) => ({ item_key: k.slice(prefix.length), done: 1 })) as unknown as T[];
       }
 
       if (sql.includes('FROM dismissed_recommendations WHERE user_id = ?')) {
