@@ -3,6 +3,7 @@ import { useState } from 'react';
 import { KeyboardAvoidingView, Platform, Pressable, StyleSheet, View } from 'react-native';
 
 import { FormField, PrimaryButton } from '@/components/form-fields';
+import { ProgressBar } from '@/components/progress-bar';
 import { ScreenContainer } from '@/components/screen-container';
 import { Card } from '@/components/surface';
 import { ThemedText } from '@/components/themed-text';
@@ -124,11 +125,12 @@ export default function OnboardingScreen() {
       title={STEP_TITLES[step].title}
       subtitle={STEP_TITLES[step].subtitle}
       trailing={
-        <ThemedText variant="code" themeColor="textMuted">
-          {stepIndex + 1}/{STEPS.length}
+        <ThemedText variant="small" themeColor="textMuted">
+          Step {stepIndex + 1} of {STEPS.length}
         </ThemedText>
       }
     >
+      <ProgressBar value={stepIndex + 1} max={STEPS.length} height={2} />
       <KeyboardAvoidingView
         style={styles.form}
         behavior={Platform.OS === 'ios' ? 'padding' : undefined}

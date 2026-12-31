@@ -9,7 +9,10 @@ import { GlassTabBar } from '@/components/tab-bar';
  */
 export default function TabsLayout() {
   return (
-    <Tabs screenOptions={{ headerShown: false }} tabBar={(props) => <GlassTabBar {...props} />}>
+    <Tabs
+      screenOptions={{ headerShown: false, animation: 'none' }}
+      tabBar={(props) => <GlassTabBar {...props} />}
+    >
       <Tabs.Screen
         name="index"
         options={{

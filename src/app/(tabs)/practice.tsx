@@ -1,28 +1,20 @@
 import { useQuery } from '@tanstack/react-query';
-import {
-  Circle,
-  CircleCheck,
-  ExternalLink,
-  Filter,
-  RefreshCw,
-  Sparkles,
-  X,
-} from 'lucide-react-native';
+import { Check, ExternalLink, Filter, RefreshCw, Sparkles, X } from 'lucide-react-native';
 import { useMemo, useState } from 'react';
 import { Linking, Pressable, ScrollView, StyleSheet, View } from 'react-native';
 
 import { DifficultyPill } from '@/components/difficulty-pill';
-import { FilterChip } from '@/components/filter-chip';
+import { CircleButton } from '@/components/circle-button';
 import { ListRow } from '@/components/list-row';
 import { PlatformBadge } from '@/components/platform-badge';
 import { ProgressBar } from '@/components/progress-bar';
-import { ProgressRing } from '@/components/progress-ring';
 import { ScreenContainer } from '@/components/screen-container';
 import { SectionHeader } from '@/components/section-header';
+import { SegmentedControl, type SegmentedOption } from '@/components/segmented-control';
 import { EmptyState, ErrorState, LoadingState } from '@/components/states';
-import { Card } from '@/components/surface';
+import { Card, Divider } from '@/components/surface';
 import { ThemedText } from '@/components/themed-text';
-import { Colors, Radius, Spacing } from '@/constants/theme';
+import { Radius, Spacing, withAlpha } from '@/constants/theme';
 import { PROBLEMS_FIXTURE, TOPICS_FIXTURE } from '@/fixtures/problems';
 import { REVISION_TASKS_FIXTURE } from '@/fixtures/upsolve';
 import { useTheme } from '@/hooks/use-theme';
@@ -38,11 +30,11 @@ import { useLeetCodeStore } from '@/store/leetcode';
 import { useSettingsStore } from '@/store/settings';
 import type { Difficulty, Problem, RevisionTask } from '@/types';
 
-const DIFFICULTIES: readonly { key: Difficulty | 'all'; label: string }[] = [
-  { key: 'all', label: 'All' },
-  { key: 'easy', label: 'Easy' },
-  { key: 'medium', label: 'Medium' },
-  { key: 'hard', label: 'Hard' },
+const DIFFICULTIES: readonly SegmentedOption<Difficulty | 'all'>[] = [
+  { value: 'all', label: 'All' },
+  { value: 'easy', label: 'Easy' },
+  { value: 'medium', label: 'Medium' },
+  { value: 'hard', label: 'Hard' },
 ];
 
 const CATEGORY_LABEL: Record<RecommendationCategory, string> = {
@@ -96,11 +88,7 @@ export default function PracticeScreen() {
     [problems, difficulty, topic],
   );
 
-  const primaryRecommendation = daily.recommendations[0] ?? null;
-  const otherRecommendations = daily.recommendations.slice(1);
-
   const solvedToday = daily.solvedTodayCount;
-  const goalProgress = solvedToday !== null ? solvedToday / Math.max(daily.dailyGoal, 1) : 0;
 
   const clearFilters = () => {
     setDifficulty('all');
@@ -119,92 +107,54 @@ export default function PracticeScreen() {
   return (
     <ScreenContainer
       title="Practice"
-      subtitle="Daily recommendations & LeetCode catalog"
       tabBarSpace
       trailing={
-        <Pressable
+        <CircleButton
+          size={40}
           onPress={handleRefreshRecommendations}
           accessibilityLabel="Refresh recommendations"
-          accessibilityRole="button"
-          style={({ pressed }) => [
-            styles.refreshBtn,
-            { backgroundColor: theme.backgroundElement, borderColor: theme.border },
-            pressed && styles.pressed,
-          ]}
         >
-          <RefreshCw size={14} color={theme.text} strokeWidth={2.25} />
-          <ThemedText variant="smallBold">Refresh</ThemedText>
-        </Pressable>
+          <RefreshCw size={17} color={theme.strong} strokeWidth={1.75} />
+        </CircleButton>
       }
     >
-      {/* Daily practice goal */}
-      <Card elevation>
-        <View style={styles.goalRow}>
-          <ProgressRing progress={goalProgress} size={84} strokeWidth={7}>
-            <ThemedText variant="display">{solvedToday ?? '—'}</ThemedText>
-            <ThemedText variant="small" themeColor="textMuted">
-              of {daily.dailyGoal}
-            </ThemedText>
-          </ProgressRing>
-
-          <View style={styles.goalText}>
-            <ThemedText variant="eyebrow" themeColor="textMuted" style={styles.uppercase}>
-              Daily practice goal
-            </ThemedText>
-            <ThemedText variant="subtitle">
-              {solvedToday !== null
-                ? `${solvedToday} / ${daily.dailyGoal} today`
-                : `Goal: ${daily.dailyGoal}/day`}
-            </ThemedText>
-            <ProgressBar
-              value={solvedToday ?? 0}
-              max={daily.dailyGoal}
-              label={
-                solvedToday !== null
-                  ? 'Unique accepted today in your LeetCode feed'
-                  : 'Sync LeetCode to track daily progress'
-              }
-            />
-            {solvedToday === null ? (
-              <ThemedText variant="small" themeColor="textSecondary">
-                Syncing is required — this count appears once your LeetCode account is linked and
-                fetched.
-              </ThemedText>
-            ) : null}
-          </View>
+      {/* Open daily goal progress */}
+      <View style={styles.goalBlock}>
+        <View style={styles.goalTop}>
+          <ThemedText variant="subtitle">
+            {solvedToday !== null
+              ? `${solvedToday} of ${daily.dailyGoal} today`
+              : `Goal · ${daily.dailyGoal}/day`}
+          </ThemedText>
+          <ThemedText variant="small" themeColor="textMuted">
+            {solvedToday !== null ? 'LeetCode feed' : 'Sync to track'}
+          </ThemedText>
         </View>
-      </Card>
+        <ProgressBar value={solvedToday ?? 0} max={daily.dailyGoal} height={4} />
+      </View>
 
-      {/* Today's recommended practice */}
+      {/* Recommended practice — quiet hairline list, no black slab */}
       <View style={styles.section}>
-        <SectionHeader title="Today’s recommendations" subtitle={daily.dataNote} />
-        {primaryRecommendation ? (
-          <>
-            <PrimaryRecommendation
-              recommendation={primaryRecommendation}
-              onDismiss={() => dismissRecommendation(primaryRecommendation.id)}
-            />
-            {otherRecommendations.length > 0 ? (
-              <Card padded={false}>
-                {otherRecommendations.map((rec, index) => (
-                  <RecommendationRow
-                    key={rec.id}
-                    recommendation={rec}
-                    divider={index > 0}
-                    onDismiss={() => dismissRecommendation(rec.id)}
-                  />
-                ))}
-              </Card>
-            ) : null}
-          </>
+        <SectionHeader title="Recommended" subtitle={daily.dataNote} />
+        {daily.recommendations.length > 0 ? (
+          <Card padded={false}>
+            {daily.recommendations.map((rec, index) => (
+              <RecommendationRow
+                key={rec.id}
+                recommendation={rec}
+                divider={index > 0}
+                onDismiss={() => dismissRecommendation(rec.id)}
+              />
+            ))}
+          </Card>
         ) : (
           <EmptyState
             icon={Sparkles}
             title={daily.hasEnoughData ? 'All caught up' : 'Not enough data yet'}
             description={
               daily.hasEnoughData
-                ? 'You dismissed all current suggestions. Tap Refresh to restore them.'
-                : 'Link and sync LeetCode from your Profile to generate grounded recommendations.'
+                ? 'You dismissed all current suggestions. Refresh to restore them.'
+                : 'Link and sync LeetCode to generate grounded recommendations.'
             }
             actionLabel={daily.hasEnoughData ? 'Restore' : undefined}
             onAction={daily.hasEnoughData ? handleRefreshRecommendations : undefined}
@@ -215,31 +165,24 @@ export default function PracticeScreen() {
       {/* Restored LeetCode-only upsolve & spaced review section */}
       <UpsolveRevisionSection lcSnapshot={lcSnapshot} />
 
-      {/* Sample LeetCode problem catalog (fixture, clearly labeled) */}
+      {/* Sample LeetCode problem catalog */}
       <View style={styles.section}>
-        <SectionHeader
-          title="Sample problem catalog"
-          subtitle="Fixture list for browsing by difficulty and topic"
+        <SectionHeader title="Problem catalog · sample" subtitle="Browse by difficulty and topic" />
+        <SegmentedControl
+          options={DIFFICULTIES}
+          value={difficulty}
+          onChange={setDifficulty}
+          accessibilityLabel="Filter problems by difficulty"
         />
-        <View style={styles.chipRow}>
-          {DIFFICULTIES.map((option) => (
-            <FilterChip
-              key={option.key}
-              label={option.label}
-              selected={difficulty === option.key}
-              onPress={() => setDifficulty(option.key)}
-            />
-          ))}
-        </View>
         <ScrollView
           horizontal
           showsHorizontalScrollIndicator={false}
           style={styles.topicScroll}
           contentContainerStyle={styles.topicRow}
         >
-          <FilterChip label="All topics" selected={topic === null} onPress={() => setTopic(null)} />
+          <TopicTab label="All topics" selected={topic === null} onPress={() => setTopic(null)} />
           {TOPICS_FIXTURE.map((option) => (
-            <FilterChip
+            <TopicTab
               key={option}
               label={option}
               selected={topic === option}
@@ -265,84 +208,65 @@ export default function PracticeScreen() {
           onAction={clearFilters}
         />
       ) : (
-        <View style={styles.section}>
-          <SectionHeader
-            title="Sample problems"
-            subtitle={`${filtered.length} of ${problems?.length ?? 0} sample items`}
-          />
-          <Card padded={false}>
-            {filtered.map((problem, index) => (
-              <ProblemRow key={problem.id} problem={problem} divider={index > 0} />
-            ))}
-          </Card>
-        </View>
+        <Card padded={false}>
+          {filtered.map((problem, index) => (
+            <ListRow
+              key={problem.id}
+              divider={index > 0}
+              title={<ThemedText variant="heading">{problem.title}</ThemedText>}
+              subtitle={
+                <ThemedText variant="small" themeColor="textMuted">
+                  {problem.topics.join(' · ')}
+                </ThemedText>
+              }
+              meta={
+                <>
+                  <DifficultyPill difficulty={problem.difficulty} size="sm" />
+                  <ThemedText variant="small" themeColor="textMuted">
+                    {problem.acceptance}% · ~{problem.estimatedMinutes}m
+                  </ThemedText>
+                </>
+              }
+            />
+          ))}
+        </Card>
       )}
     </ScreenContainer>
   );
 }
 
-/** The single inverted emphasis surface: today's top recommendation. */
-function PrimaryRecommendation({
-  recommendation,
-  onDismiss,
+function TopicTab({
+  label,
+  selected,
+  onPress,
 }: {
-  recommendation: PracticeRecommendation;
-  onDismiss: () => void;
+  label: string;
+  selected: boolean;
+  onPress: () => void;
 }) {
   const theme = useTheme();
-  const isEvidence = recommendation.confidence === 'evidence';
-  const url = recommendation.problemUrl;
-  const confidenceColor = isEvidence ? Colors.dark.success : theme.inverseMuted;
-
   return (
-    <Card tone="inverted" style={styles.recCard}>
-      <View style={styles.recHeader}>
-        <ThemedText variant="eyebrow" themeColor="inverseMuted" style={styles.uppercase}>
-          {CATEGORY_LABEL[recommendation.category]}
-        </ThemedText>
-        <View style={styles.recHeaderEnd}>
-          <ThemedText variant="smallBold" style={{ color: confidenceColor }}>
-            {isEvidence ? 'Evidence' : 'Guidance'}
-          </ThemedText>
-          <Pressable
-            onPress={onDismiss}
-            accessibilityLabel={`Dismiss ${recommendation.title}`}
-            accessibilityRole="button"
-            style={({ pressed }) => [styles.dismissBtn, pressed && styles.pressed]}
-          >
-            <X size={15} color={theme.inverseMuted} strokeWidth={2.25} />
-          </Pressable>
-        </View>
-      </View>
-
-      <Pressable
-        disabled={!url}
-        onPress={url ? () => void Linking.openURL(url) : undefined}
-        accessibilityRole={url ? 'link' : 'text'}
-        style={({ pressed }) => [styles.recBody, pressed && url && styles.pressed]}
+    <Pressable
+      onPress={onPress}
+      accessibilityRole="tab"
+      accessibilityState={{ selected }}
+      style={({ pressed }) => [
+        styles.topicTab,
+        selected && { borderBottomColor: theme.text, borderBottomWidth: 1.5 },
+        pressed && styles.pressed,
+      ]}
+    >
+      <ThemedText
+        variant="smallBold"
+        style={{ color: selected ? theme.text : theme.textMuted }}
+        numberOfLines={1}
       >
-        <View style={styles.titleRow}>
-          <ThemedText variant="subtitle" themeColor="inverse" style={styles.flex1}>
-            {recommendation.title}
-          </ThemedText>
-          {url ? <ExternalLink size={15} color={theme.inverseMuted} strokeWidth={2.25} /> : null}
-        </View>
-        <ThemedText variant="small" themeColor="inverseSecondary">
-          {recommendation.explanation}
-        </ThemedText>
-        <View style={styles.rowMeta}>
-          {recommendation.difficultyLabel ? (
-            <ThemedText variant="smallBold" themeColor="inverseSecondary">
-              {recommendation.difficultyLabel}
-            </ThemedText>
-          ) : null}
-        </View>
-      </Pressable>
-    </Card>
+        {label}
+      </ThemedText>
+    </Pressable>
   );
 }
 
-/** Quieter recommendations read as one continuous list. */
 function RecommendationRow({
   recommendation,
   divider,
@@ -361,7 +285,14 @@ function RecommendationRow({
       divider={divider}
       onPress={url ? () => void Linking.openURL(url) : undefined}
       accessibilityRole={url ? 'link' : 'text'}
-      title={<ThemedText variant="heading">{recommendation.title}</ThemedText>}
+      title={
+        <View style={styles.titleRow}>
+          <ThemedText variant="heading" style={styles.flex1}>
+            {recommendation.title}
+          </ThemedText>
+          {url ? <ExternalLink size={13} color={theme.textMuted} strokeWidth={1.75} /> : null}
+        </View>
+      }
       subtitle={
         <ThemedText variant="small" themeColor="textSecondary">
           {recommendation.explanation}
@@ -369,17 +300,17 @@ function RecommendationRow({
       }
       meta={
         <>
-          <ThemedText variant="eyebrow" themeColor="textMuted" style={styles.uppercase}>
+          <ThemedText variant="small" themeColor="textMuted">
             {CATEGORY_LABEL[recommendation.category]}
           </ThemedText>
           <ThemedText
-            variant="smallBold"
+            variant="small"
             style={{ color: isEvidence ? theme.success : theme.textMuted }}
           >
-            {isEvidence ? 'Evidence' : 'Guidance'}
+            {isEvidence ? 'From feed' : 'Guidance'}
           </ThemedText>
           {recommendation.difficultyLabel ? (
-            <ThemedText variant="smallBold" themeColor="textMuted">
+            <ThemedText variant="small" themeColor="textMuted">
               {recommendation.difficultyLabel}
             </ThemedText>
           ) : null}
@@ -388,11 +319,12 @@ function RecommendationRow({
       trailing={
         <Pressable
           onPress={onDismiss}
+          hitSlop={8}
           accessibilityLabel={`Dismiss ${recommendation.title}`}
           accessibilityRole="button"
           style={({ pressed }) => [styles.dismissBtn, pressed && styles.pressed]}
         >
-          <X size={15} color={theme.textMuted} strokeWidth={2.25} />
+          <X size={14} color={theme.textMuted} strokeWidth={1.75} />
         </Pressable>
       }
     />
@@ -410,14 +342,17 @@ function UpsolveRevisionSection({ lcSnapshot }: { lcSnapshot: LeetCodeSnapshot |
   };
 
   const recentAccepted = (lcSnapshot?.recentAccepted ?? []).slice(0, 3);
-  const dueToday = tasks.filter((task) => task.dueInDays === 0);
-  const later = tasks.filter((task) => task.dueInDays > 0);
 
   return (
     <View style={styles.section}>
       <SectionHeader
         title="Upsolve & revision"
-        subtitle="Re-solve from memory · LeetCode public data does not expose failed attempts"
+        subtitle="Failed attempts are unavailable from LeetCode’s public endpoint"
+        trailing={
+          <ThemedText variant="code" themeColor="textMuted">
+            {doneCount}/{tasks.length}
+          </ThemedText>
+        }
       />
 
       {recentAccepted.length > 0 ? (
@@ -436,21 +371,13 @@ function UpsolveRevisionSection({ lcSnapshot }: { lcSnapshot: LeetCodeSnapshot |
                   </ThemedText>
                 }
                 subtitle={
-                  <ThemedText variant="small" themeColor="textSecondary">
-                    Accepted submission from your synced feed · re-solve cleanly from memory
+                  <ThemedText variant="small" themeColor="textMuted">
+                    Re-solve from memory · live feed
                   </ThemedText>
-                }
-                meta={
-                  <>
-                    <PlatformBadge platform="leetcode" size="sm" />
-                    <ThemedText variant="small" themeColor="textMuted">
-                      Live feed
-                    </ThemedText>
-                  </>
                 }
                 trailing={
                   url ? (
-                    <ExternalLink size={15} color={theme.textMuted} strokeWidth={1.75} />
+                    <ExternalLink size={14} color={theme.textMuted} strokeWidth={1.75} />
                   ) : undefined
                 }
               />
@@ -459,188 +386,125 @@ function UpsolveRevisionSection({ lcSnapshot }: { lcSnapshot: LeetCodeSnapshot |
         </Card>
       ) : null}
 
-      <Card style={styles.revisionProgress}>
-        <ProgressBar
-          value={doneCount}
-          max={tasks.length}
-          label="Sample review queue (preview)"
-          trailingLabel={`${doneCount} / ${tasks.length}`}
-        />
-        <ThemedText variant="small" themeColor="textMuted">
-          Sample LeetCode items only — not your submission history. Failed attempts and wrong
-          answers are unavailable from LeetCode’s public endpoint.
-        </ThemedText>
-      </Card>
-
-      <Card padded={false}>
-        {[...dueToday, ...later].map((task, index) => {
+      <View>
+        {tasks.map((task, index) => {
           const done = Boolean(completed[task.id]);
           return (
-            <ListRow
-              key={task.id}
-              divider={index > 0}
-              onPress={() => toggle(task)}
-              accessibilityRole="checkbox"
-              accessibilityState={{ checked: done }}
-              leading={
-                done ? (
-                  <CircleCheck size={20} color={theme.success} strokeWidth={2} />
-                ) : (
-                  <Circle size={20} color={theme.textMuted} strokeWidth={1.75} />
-                )
-              }
-              title={
-                <ThemedText
-                  variant="heading"
-                  style={
-                    done
-                      ? { textDecorationLine: 'line-through', color: theme.textMuted }
-                      : undefined
-                  }
+            <View key={task.id}>
+              {index > 0 ? <Divider inset={34} /> : null}
+              <Pressable
+                onPress={() => toggle(task)}
+                accessibilityRole="checkbox"
+                accessibilityState={{ checked: done }}
+                style={({ pressed }) => [styles.checkRow, pressed && styles.pressed]}
+              >
+                <View
+                  style={[
+                    styles.checkCircle,
+                    {
+                      borderColor: done ? theme.success : theme.borderStrong,
+                      backgroundColor: done ? withAlpha(theme.success, 0.14) : 'transparent',
+                    },
+                  ]}
                 >
-                  {task.problemTitle}
-                </ThemedText>
-              }
-              subtitle={
-                <ThemedText variant="small" themeColor="textSecondary">
-                  {task.reason}
-                </ThemedText>
-              }
-              meta={
-                <>
-                  <PlatformBadge platform="leetcode" size="sm" />
-                  <DifficultyPill difficulty={task.difficulty} size="sm" />
-                  <ThemedText variant="small" themeColor="textMuted">
-                    review #{task.reviewRound}
+                  {done ? <Check size={12} color={theme.success} strokeWidth={2.5} /> : null}
+                </View>
+                <View style={styles.checkText}>
+                  <ThemedText
+                    variant="default"
+                    style={
+                      done
+                        ? { textDecorationLine: 'line-through', color: theme.textMuted }
+                        : undefined
+                    }
+                    numberOfLines={1}
+                  >
+                    {task.problemTitle}
                   </ThemedText>
-                </>
-              }
-              trailing={
-                <ThemedText
-                  variant="smallBold"
-                  numberOfLines={1}
-                  themeColor={task.dueInDays === 0 ? 'text' : 'textMuted'}
-                >
-                  {dueLabel(task)}
-                </ThemedText>
-              }
-            />
+                  <View style={styles.inlineMeta}>
+                    <PlatformBadge platform="leetcode" size="sm" />
+                    <DifficultyPill difficulty={task.difficulty} size="sm" />
+                    <ThemedText variant="small" themeColor="textMuted">
+                      Sample · {dueLabel(task)}
+                    </ThemedText>
+                  </View>
+                </View>
+              </Pressable>
+            </View>
           );
         })}
-      </Card>
+      </View>
     </View>
   );
 }
 
 function dueLabel(task: RevisionTask): string {
-  if (task.dueInDays === 0) return 'Due today';
-  if (task.dueInDays === 1) return 'Due tomorrow';
-  return `Due in ${task.dueInDays}d`;
-}
-
-function ProblemRow({ problem, divider }: { problem: Problem; divider: boolean }) {
-  return (
-    <ListRow
-      divider={divider}
-      title={<ThemedText variant="heading">{problem.title}</ThemedText>}
-      subtitle={
-        <ThemedText variant="small" themeColor="textSecondary">
-          {problem.topics.join(' · ')}
-        </ThemedText>
-      }
-      meta={
-        <>
-          <PlatformBadge platform="leetcode" size="sm" />
-          <DifficultyPill difficulty={problem.difficulty} size="sm" />
-          <ThemedText variant="small" themeColor="textMuted">
-            {problem.acceptance}% acceptance · ~{problem.estimatedMinutes} min
-          </ThemedText>
-        </>
-      }
-    />
-  );
+  if (task.dueInDays === 0) return 'Today';
+  if (task.dueInDays === 1) return 'Tomorrow';
+  return `In ${task.dueInDays}d`;
 }
 
 const styles = StyleSheet.create({
-  uppercase: {
-    textTransform: 'uppercase',
+  goalBlock: {
+    gap: Spacing.two,
   },
-  refreshBtn: {
+  goalTop: {
     flexDirection: 'row',
-    alignItems: 'center',
-    gap: 5,
-    borderWidth: StyleSheet.hairlineWidth,
-    borderRadius: Radius.pill,
-    paddingVertical: 7,
-    paddingHorizontal: 12,
-    marginTop: 2,
-  },
-  pressed: {
-    opacity: 0.62,
+    alignItems: 'baseline',
+    justifyContent: 'space-between',
+    gap: Spacing.two,
   },
   section: {
     gap: Spacing.stack,
   },
-  revisionProgress: {
-    gap: Spacing.two,
-  },
-  goalRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: Spacing.four,
-  },
-  goalText: {
-    flex: 1,
-    gap: Spacing.two,
-    minWidth: 0,
-  },
-  recCard: {
-    gap: Spacing.two,
-  },
-  recHeader: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    gap: Spacing.two,
-  },
-  recHeaderEnd: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: Spacing.three,
-  },
-  recBody: {
-    gap: Spacing.one,
-  },
   titleRow: {
     flexDirection: 'row',
     alignItems: 'center',
-    justifyContent: 'space-between',
-    gap: Spacing.two,
+    gap: 6,
   },
   flex1: {
     flex: 1,
   },
-  rowMeta: {
-    flexDirection: 'row',
-    flexWrap: 'wrap',
-    alignItems: 'center',
-    gap: Spacing.two,
-    marginTop: Spacing.one,
-  },
   dismissBtn: {
     padding: 4,
-  },
-  chipRow: {
-    flexDirection: 'row',
-    flexWrap: 'wrap',
-    gap: 6,
   },
   topicScroll: {
     marginHorizontal: -Spacing.gutter,
   },
   topicRow: {
     flexDirection: 'row',
-    gap: 6,
+    gap: Spacing.three,
     paddingHorizontal: Spacing.gutter,
+  },
+  topicTab: {
+    paddingBottom: 6,
+    borderBottomWidth: 1.5,
+    borderBottomColor: 'transparent',
+  },
+  checkRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 12,
+    paddingVertical: 11,
+  },
+  checkCircle: {
+    width: 22,
+    height: 22,
+    borderRadius: 11,
+    borderWidth: 1.25,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  checkText: {
+    flex: 1,
+    gap: 3,
+  },
+  inlineMeta: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: Spacing.two,
+  },
+  pressed: {
+    opacity: 0.6,
   },
 });

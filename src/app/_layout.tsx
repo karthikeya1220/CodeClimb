@@ -1,3 +1,9 @@
+import {
+  InterTight_400Regular,
+  InterTight_500Medium,
+  InterTight_600SemiBold,
+  useFonts,
+} from '@expo-google-fonts/inter-tight';
 import * as Notifications from 'expo-notifications';
 import { DarkTheme, DefaultTheme, router, Stack, ThemeProvider } from 'expo-router';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
@@ -6,6 +12,7 @@ import { StatusBar } from 'expo-status-bar';
 import { SQLiteProvider, useSQLiteContext } from 'expo-sqlite';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { ActivityIndicator, Platform, StyleSheet, Text, View } from 'react-native';
+import { GestureHandlerRootView } from 'react-native-gesture-handler';
 
 import { recordProgressSnapshot } from '@/analytics/snapshots';
 import { DATABASE_NAME, migrateDatabase } from '@/db';
@@ -35,6 +42,11 @@ export default function RootLayout() {
   const scheme = useColorSchemePreference();
   const theme = useTheme();
   const [dbError, setDbError] = useState<Error | null>(null);
+  const [fontsLoaded] = useFonts({
+    InterTight_400Regular,
+    InterTight_500Medium,
+    InterTight_600SemiBold,
+  });
 
   const navTheme = useMemo(() => {
     const base = scheme === 'dark' ? DarkTheme : DefaultTheme;
@@ -50,6 +62,14 @@ export default function RootLayout() {
       },
     };
   }, [scheme, theme]);
+
+  if (!fontsLoaded) {
+    return (
+      <View style={[styles.loading, { backgroundColor: theme.background }]}>
+        <ActivityIndicator color={theme.accent} />
+      </View>
+    );
+  }
 
   if (dbError) {
     return (
@@ -67,17 +87,19 @@ export default function RootLayout() {
   }
 
   return (
-    <ThemeProvider value={navTheme}>
-      <QueryClientProvider client={queryClient}>
-        <SQLiteProvider
-          databaseName={DATABASE_NAME}
-          onInit={migrateDatabase}
-          onError={(err) => setDbError(err)}
-        >
-          <AppShell />
-        </SQLiteProvider>
-      </QueryClientProvider>
-    </ThemeProvider>
+    <GestureHandlerRootView style={styles.root}>
+      <ThemeProvider value={navTheme}>
+        <QueryClientProvider client={queryClient}>
+          <SQLiteProvider
+            databaseName={DATABASE_NAME}
+            onInit={migrateDatabase}
+            onError={(err) => setDbError(err)}
+          >
+            <AppShell />
+          </SQLiteProvider>
+        </QueryClientProvider>
+      </ThemeProvider>
+    </GestureHandlerRootView>
   );
 }
 
@@ -237,6 +259,9 @@ function AppShell() {
 }
 
 const styles = StyleSheet.create({
+  root: {
+    flex: 1,
+  },
   loading: {
     flex: 1,
     alignItems: 'center',

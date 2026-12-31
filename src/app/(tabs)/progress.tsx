@@ -6,15 +6,15 @@ import { StyleSheet, View } from 'react-native';
 
 import { computeLeetCodeProgress } from '@/analytics/engine';
 import { loadProgressSnapshots, type ProgressSnapshotRecord } from '@/analytics/snapshots';
+import { ActivityHeatmap } from '@/components/activity-heatmap';
+import { FocusDonut } from '@/components/focus-donut';
 import { ListRow } from '@/components/list-row';
-import { Metric, MetricRow } from '@/components/metric';
-import { ProgressBar } from '@/components/progress-bar';
 import { ScreenContainer } from '@/components/screen-container';
 import { SectionHeader } from '@/components/section-header';
-import { EmptyState, Notice } from '@/components/states';
+import { EmptyState } from '@/components/states';
 import { Card } from '@/components/surface';
 import { ThemedText } from '@/components/themed-text';
-import { Radius, Spacing } from '@/constants/theme';
+import { Spacing } from '@/constants/theme';
 import { useTheme } from '@/hooks/use-theme';
 import { useAuthStore } from '@/store/auth';
 import { useLeetCodeStore } from '@/store/leetcode';
@@ -54,22 +54,13 @@ export default function ProgressScreen() {
 
   const { difficulty, contest, profileRanking, activity, limitations } = progress;
 
-  const maxDaily = useMemo(
-    () => Math.max(1, ...activity.dailySeries.map((point) => point.uniqueSolved)),
-    [activity.dailySeries],
-  );
-
   if (!lcSnapshot) {
     return (
-      <ScreenContainer
-        title="Progress"
-        subtitle="LeetCode difficulty, streaks & history"
-        tabBarSpace
-      >
+      <ScreenContainer title="Progress" tabBarSpace>
         <EmptyState
           icon={BarChart3}
           title="No LeetCode data yet"
-          description="Link and sync your LeetCode username to track solved counts, contest rating, 14-day activity, and daily snapshots."
+          description="Link and sync your LeetCode username to view your focus donut, activity heatmap, and daily snapshots."
           actionLabel="Link LeetCode"
           onAction={() => router.push('/accounts')}
         />
@@ -77,137 +68,100 @@ export default function ProgressScreen() {
     );
   }
 
-  return (
-    <ScreenContainer title="Progress" subtitle="LeetCode difficulty, streaks & history" tabBarSpace>
-      {/* ── Key metrics ──────────────────────────────────────────────── */}
-      <Card elevation>
-        <MetricRow>
-          <Metric
-            label="Solved"
-            value={difficulty ? String(difficulty.total) : '—'}
-            hint="All time"
-          />
-          <Metric
-            label="Rating"
-            value={
-              contest?.rating !== null && contest?.rating !== undefined
-                ? String(contest.rating)
-                : '—'
-            }
-            hint={
-              contest?.globalRanking !== null && contest?.globalRanking !== undefined
-                ? `#${contest.globalRanking.toLocaleString()}`
-                : 'Unrated'
-            }
-          />
-          <Metric
-            label="Profile"
-            value={profileRanking !== null ? `#${profileRanking.toLocaleString()}` : '—'}
-            hint={
-              contest?.attendedContestsCount !== null &&
-              contest?.attendedContestsCount !== undefined
-                ? `${contest.attendedContestsCount} contests`
-                : 'Ranking'
-            }
-          />
-        </MetricRow>
-      </Card>
+  const donutSegments = difficulty
+    ? [
+        { label: 'Easy', value: difficulty.easy, color: theme.easy },
+        { label: 'Medium', value: difficulty.medium, color: theme.medium },
+        { label: 'Hard', value: difficulty.hard, color: theme.hard },
+      ]
+    : [];
 
-      {/* ── Difficulty distribution ──────────────────────────────────── */}
-      {difficulty ? (
+  return (
+    <ScreenContainer title="Progress" tabBarSpace>
+      {/* ── 3 sculpted metric tiles (mirrors Profile reference) ───────── */}
+      <View style={styles.tileGrid}>
+        <Card style={styles.tile}>
+          <ThemedText variant="display">{difficulty ? difficulty.total : '—'}</ThemedText>
+          <ThemedText variant="eyebrow" themeColor="muted">
+            Solved
+          </ThemedText>
+        </Card>
+        <Card style={styles.tile}>
+          <ThemedText variant="display">
+            {contest?.rating !== null && contest?.rating !== undefined ? contest.rating : '—'}
+          </ThemedText>
+          <ThemedText variant="eyebrow" themeColor="muted">
+            Rating
+          </ThemedText>
+        </Card>
+        <Card style={styles.tile}>
+          <ThemedText variant="display">
+            {profileRanking !== null
+              ? profileRanking >= 1000
+                ? `${Math.round(profileRanking / 1000)}k`
+                : profileRanking
+              : '—'}
+          </ThemedText>
+          <ThemedText variant="eyebrow" themeColor="muted">
+            Rank
+          </ThemedText>
+        </Card>
+      </View>
+
+      {/* ── Segmented Focus Donut card (mirrors Insights reference) ───── */}
+      {donutSegments.length > 0 ? (
         <View style={styles.section}>
-          <SectionHeader title="Difficulty split" subtitle={`${difficulty.total} total solved`} />
+          <SectionHeader title="Difficulty split" />
           <Card>
-            <View style={styles.barStack}>
-              <ProgressBar
-                value={difficulty.easy}
-                max={Math.max(difficulty.total, 1)}
-                color={theme.easy}
-                label="Easy"
-                trailingLabel={`${difficulty.easy}`}
-              />
-              <ProgressBar
-                value={difficulty.medium}
-                max={Math.max(difficulty.total, 1)}
-                color={theme.medium}
-                label="Medium"
-                trailingLabel={`${difficulty.medium}`}
-              />
-              <ProgressBar
-                value={difficulty.hard}
-                max={Math.max(difficulty.total, 1)}
-                color={theme.hard}
-                label="Hard"
-                trailingLabel={`${difficulty.hard}`}
-              />
-            </View>
+            <FocusDonut segments={donutSegments} size={112} />
           </Card>
         </View>
       ) : null}
 
-      {/* ── 14-day activity ──────────────────────────────────────────── */}
+      {/* ── Activity heatmap card (mirrors GitHub commits card) ───────── */}
       <View style={styles.section}>
-        <SectionHeader title="Recent activity" subtitle="Last 14 local calendar days" />
-        <Card style={styles.activityCard}>
-          <MetricRow>
-            <Metric
-              label="This week"
-              value={
-                activity.weeklyUniqueSolved !== null ? String(activity.weeklyUniqueSolved) : '—'
-              }
-              hint="unique solved"
-            />
-            <Metric
-              label="Streak"
-              value={activity.currentStreakDays !== null ? `${activity.currentStreakDays}d` : '—'}
-              hint={
-                activity.longestStreakDays !== null
-                  ? `Best ${activity.longestStreakDays}d`
-                  : undefined
-              }
-            />
-            <Metric
-              label="Active days"
-              value={activity.activeDaysLast14 !== null ? `${activity.activeDaysLast14}/14` : '—'}
-              hint="last 2 weeks"
-            />
-          </MetricRow>
-
-          <View style={styles.chart} accessibilityLabel="14-day activity bar chart">
-            {activity.dailySeries.map((point) => {
-              const heightPct =
-                point.uniqueSolved > 0 ? Math.max(14, (point.uniqueSolved / maxDaily) * 100) : 6;
-              return (
-                <View key={point.dateKey} style={styles.barCol}>
-                  <View style={styles.barTrack}>
-                    <View
-                      style={[
-                        styles.barFill,
-                        {
-                          height: `${heightPct}%`,
-                          backgroundColor:
-                            point.uniqueSolved > 0 ? theme.accent : theme.backgroundSelected,
-                        },
-                      ]}
-                    />
-                  </View>
-                  <ThemedText variant="small" themeColor="textMuted" style={styles.barLabel}>
-                    {point.label}
-                  </ThemedText>
-                </View>
-              );
-            })}
+        <SectionHeader title="Activity" />
+        <Card>
+          <ActivityHeatmap
+            series={activity.dailySeries}
+            subtitle={`${activity.weeklyUniqueSolved ?? 0} this week`}
+          />
+          <View style={[styles.streakRow, { borderTopColor: theme.track }]}>
+            <View style={styles.streakItem}>
+              <ThemedText variant="subtitle">
+                {activity.currentStreakDays !== null ? `${activity.currentStreakDays}d` : '—'}
+              </ThemedText>
+              <ThemedText variant="eyebrow" themeColor="muted">
+                Current streak
+              </ThemedText>
+            </View>
+            <View style={styles.streakItem}>
+              <ThemedText variant="subtitle">
+                {activity.longestStreakDays !== null ? `${activity.longestStreakDays}d` : '—'}
+              </ThemedText>
+              <ThemedText variant="eyebrow" themeColor="muted">
+                Best streak
+              </ThemedText>
+            </View>
+            <View style={styles.streakItem}>
+              <ThemedText variant="subtitle">
+                {activity.activeDaysLast14 !== null ? `${activity.activeDaysLast14}/14` : '—'}
+              </ThemedText>
+              <ThemedText variant="eyebrow" themeColor="muted">
+                Active days
+              </ThemedText>
+            </View>
           </View>
         </Card>
       </View>
 
-      {/* ── Historical snapshots ─────────────────────────────────────── */}
+      {/* ── Breakdown / daily snapshots ───────────────────────────────── */}
       <View style={styles.section}>
-        <SectionHeader title="History snapshots" subtitle="Recorded locally on each day you sync" />
+        <SectionHeader title="Breakdown" />
         {visibleSnapshots.length === 0 ? (
           <Card>
-            <ThemedText variant="small" themeColor="textSecondary">
-              Historical trends begin on the first day you sync LeetCode. No past values are
+            <ThemedText variant="small" themeColor="muted">
+              Historical trends begin on the first day you sync LeetCode. Past values are never
               backfilled.
             </ThemedText>
           </Card>
@@ -220,9 +174,9 @@ export default function ProgressScreen() {
                 <ListRow
                   key={`${snap.snapshotDate}-${snap.platform}`}
                   divider={index > 0}
-                  title={<ThemedText variant="code">{snap.snapshotDate}</ThemedText>}
+                  title={<ThemedText variant="heading">{snap.snapshotDate}</ThemedText>}
                   subtitle={
-                    <ThemedText variant="small" themeColor="textSecondary">
+                    <ThemedText variant="small" themeColor="muted">
                       {snap.payload.easy !== undefined && snap.payload.easy !== null
                         ? `E ${snap.payload.easy} · M ${snap.payload.medium ?? 0} · H ${snap.payload.hard ?? 0}`
                         : 'Daily snapshot'}
@@ -231,7 +185,7 @@ export default function ProgressScreen() {
                   trailing={
                     <View style={styles.snapTrailing}>
                       <ThemedText variant="subtitle">{snap.payload.totalSolved ?? '—'}</ThemedText>
-                      <ThemedText variant="small" themeColor="textMuted">
+                      <ThemedText variant="eyebrow" themeColor="muted">
                         {snap.payload.rating !== null ? `★ ${snap.payload.rating}` : 'solved'}
                       </ThemedText>
                     </View>
@@ -242,66 +196,52 @@ export default function ProgressScreen() {
         )}
       </View>
 
-      {/* ── Honest data limitations ──────────────────────────────────── */}
       {limitations.length > 0 ? (
-        <Notice tone="info">
-          <View style={styles.limitations}>
-            {limitations.map((line) => (
-              <ThemedText key={line} variant="small" themeColor="textSecondary">
-                {line}
-              </ThemedText>
-            ))}
-          </View>
-        </Notice>
+        <View style={styles.notes}>
+          {limitations.map((line) => (
+            <ThemedText key={line} variant="small" themeColor="muted">
+              {line}
+            </ThemedText>
+          ))}
+        </View>
       ) : null}
     </ScreenContainer>
   );
 }
 
 const styles = StyleSheet.create({
-  section: {
-    gap: Spacing.stack,
-  },
-  barStack: {
-    gap: Spacing.stack,
-  },
-  activityCard: {
-    gap: Spacing.four,
-  },
-  chart: {
+  tileGrid: {
     flexDirection: 'row',
-    alignItems: 'flex-end',
+    gap: 10,
+  },
+  tile: {
+    flex: 1,
+    alignItems: 'center',
+    gap: 2,
+    paddingVertical: 16,
+    paddingHorizontal: 8,
+  },
+  section: {
+    gap: 10,
+  },
+  streakRow: {
+    flexDirection: 'row',
     justifyContent: 'space-between',
-    height: 92,
-    gap: 4,
-    paddingTop: Spacing.two,
+    borderTopWidth: 1,
+    marginTop: 14,
+    paddingTop: 12,
   },
-  barCol: {
-    flex: 1,
+  streakItem: {
     alignItems: 'center',
-    gap: 6,
-    height: '100%',
-  },
-  barTrack: {
+    gap: 2,
     flex: 1,
-    width: '100%',
-    justifyContent: 'flex-end',
-    alignItems: 'center',
-  },
-  barFill: {
-    width: '72%',
-    maxWidth: 14,
-    borderRadius: Radius.pill,
-  },
-  barLabel: {
-    fontSize: 10,
-    lineHeight: 12,
   },
   snapTrailing: {
     alignItems: 'flex-end',
     gap: 1,
   },
-  limitations: {
+  notes: {
     gap: 4,
+    paddingHorizontal: 2,
   },
 });

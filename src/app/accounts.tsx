@@ -309,7 +309,7 @@ const styles = StyleSheet.create({
   closeButton: {
     width: 34,
     height: 34,
-    borderRadius: Radius.pill,
+    borderRadius: Radius.sm,
     borderWidth: StyleSheet.hairlineWidth,
     alignItems: 'center',
     justifyContent: 'center',
@@ -354,7 +354,7 @@ const styles = StyleSheet.create({
   iconButton: {
     width: 32,
     height: 32,
-    borderRadius: Radius.pill,
+    borderRadius: Radius.sm,
     alignItems: 'center',
     justifyContent: 'center',
   },
