@@ -1,5 +1,12 @@
-import type { ReactNode } from 'react';
-import { ScrollView, StyleSheet, View, type StyleProp, type ViewStyle } from 'react-native';
+import type { ReactElement, ReactNode } from 'react';
+import {
+  ScrollView,
+  StyleSheet,
+  View,
+  type RefreshControlProps,
+  type StyleProp,
+  type ViewStyle,
+} from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { ThemedText } from './themed-text';
@@ -16,6 +23,7 @@ type ScreenContainerProps = {
   children: ReactNode;
   scroll?: boolean;
   tabBarSpace?: boolean;
+  refreshControl?: ReactElement<RefreshControlProps>;
   contentContainerStyle?: StyleProp<ViewStyle>;
 };
 
@@ -28,6 +36,7 @@ export function ScreenContainer({
   children,
   scroll = true,
   tabBarSpace = false,
+  refreshControl,
   contentContainerStyle,
 }: ScreenContainerProps) {
   const theme = useTheme();
@@ -71,6 +80,7 @@ export function ScreenContainer({
           contentContainerStyle={[styles.scrollContent, { paddingBottom: bottomPadding }]}
           showsVerticalScrollIndicator={false}
           keyboardShouldPersistTaps="handled"
+          refreshControl={refreshControl}
         >
           {inner}
         </ScrollView>

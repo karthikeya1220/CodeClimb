@@ -14,7 +14,7 @@ export type AppDatabase = Pick<
   'runAsync' | 'getFirstAsync' | 'getAllAsync' | 'withTransactionAsync'
 >;
 
-const DATABASE_VERSION = 9;
+const DATABASE_VERSION = 10;
 
 /**
  * Runs before `SQLiteProvider` renders the app. Bump `DATABASE_VERSION` and add
@@ -163,6 +163,22 @@ export async function migrateDatabase(db: SQLite.SQLiteDatabase): Promise<void> 
       DROP TABLE IF EXISTS codechef_cache;
       DELETE FROM contest_cache WHERE platform != 'leetcode';
       DELETE FROM contest_reminders WHERE platform != 'leetcode';
+    `);
+  }
+
+  if (current <= 9) {
+    // v10: Local user-scoped daily checklist items (replaces sample fixture).
+    await db.execAsync(`
+      CREATE TABLE IF NOT EXISTS daily_checklist (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        user_id TEXT NOT NULL,
+        date_key TEXT NOT NULL,
+        title TEXT NOT NULL,
+        done INTEGER NOT NULL DEFAULT 0,
+        created_at TEXT NOT NULL
+      );
+      CREATE INDEX IF NOT EXISTS daily_checklist_user_date_idx
+        ON daily_checklist (user_id, date_key);
     `);
   }
 

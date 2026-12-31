@@ -27,8 +27,18 @@ export interface FakeDb {
     reminders: Map<string, Record<string, unknown>>;
     reminderSettings: { payload: string; updated_at: string } | null;
     snapshots: Map<string, Record<string, unknown>>;
+    checklist: ChecklistFakeRow[];
     ops: OpRow[];
   };
+}
+
+interface ChecklistFakeRow {
+  id: number;
+  user_id: string;
+  date_key: string;
+  title: string;
+  done: number;
+  created_at: string;
 }
 
 interface OpRow {
@@ -53,6 +63,8 @@ export function createFakeDb(): FakeDb {
   const reminders = new Map<string, Record<string, unknown>>();
   let reminderSettings: { payload: string; updated_at: string } | null = null;
   const snapshots = new Map<string, Record<string, unknown>>();
+  const checklist: ChecklistFakeRow[] = [];
+  let nextChecklistId = 1;
   const ops: OpRow[] = [];
   let nextOpId = 1;
 
@@ -68,6 +80,7 @@ export function createFakeDb(): FakeDb {
         return reminderSettings;
       },
       snapshots,
+      checklist,
       ops,
     },
 
@@ -187,6 +200,35 @@ export function createFakeDb(): FakeDb {
         return { lastInsertRowId: 0, changes: 1 };
       }
 
+      // --- daily_checklist CRUD ------------------------------------------
+      if (sql.includes('INSERT INTO daily_checklist')) {
+        const [userId, dateKey, title, createdAt] = params as [string, string, string, string];
+        const row: ChecklistFakeRow = {
+          id: nextChecklistId++,
+          user_id: userId,
+          date_key: dateKey,
+          title,
+          done: 0,
+          created_at: createdAt,
+        };
+        checklist.push(row);
+        return { lastInsertRowId: row.id, changes: 1 };
+      }
+
+      if (sql.includes('UPDATE daily_checklist SET done = ?')) {
+        const [done, id, userId] = params as [number, number, string];
+        const row = checklist.find((item) => item.id === id && item.user_id === userId);
+        if (row) row.done = done;
+        return { lastInsertRowId: 0, changes: row ? 1 : 0 };
+      }
+
+      if (sql.includes('DELETE FROM daily_checklist WHERE id = ? AND user_id = ?')) {
+        const [id, userId] = params as [number, string];
+        const idx = checklist.findIndex((item) => item.id === id && item.user_id === userId);
+        if (idx >= 0) checklist.splice(idx, 1);
+        return { lastInsertRowId: 0, changes: idx >= 0 ? 1 : 0 };
+      }
+
       // --- pending_ops insert --------------------------------------------
       if (sql.includes('INSERT INTO pending_ops')) {
         const [userId, kind, payload, baseUpdatedAt] = params as [
@@ -304,7 +346,7 @@ export function createFakeDb(): FakeDb {
       }
 
       if (sql.includes('PRAGMA user_version')) {
-        return { user_version: 9 } as unknown as T;
+        return { user_version: 10 } as unknown as T;
       }
 
       throw new Error(`FakeDb: unhandled getFirstAsync SQL: ${sql}`);
@@ -331,6 +373,13 @@ export function createFakeDb(): FakeDb {
           .sort((a, b) =>
             String(a.snapshot_date).localeCompare(String(b.snapshot_date)),
           ) as unknown as T[];
+      }
+
+      if (sql.includes('FROM daily_checklist WHERE user_id = ? AND date_key = ?')) {
+        const [userId, dateKey] = params as [string, string];
+        return checklist
+          .filter((item) => item.user_id === userId && item.date_key === dateKey)
+          .sort((a, b) => a.id - b.id) as unknown as T[];
       }
 
       if (sql.includes('FROM pending_ops WHERE user_id = ? AND status = ?')) {

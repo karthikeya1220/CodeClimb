@@ -1,18 +1,33 @@
-import { useQuery } from '@tanstack/react-query';
 import { router } from 'expo-router';
 import { useSQLiteContext } from 'expo-sqlite';
 import {
   ArrowRight,
+  Bell,
+  BellOff,
   Check,
+  CheckCircle2,
   ChevronRight,
   ExternalLink,
+  Plus,
   RefreshCw,
+  RotateCcw,
+  Trash2,
   User,
+  X,
 } from 'lucide-react-native';
-import { useMemo, useState } from 'react';
-import { ActivityIndicator, Linking, Pressable, StyleSheet, View } from 'react-native';
+import { useCallback, useEffect, useMemo, useState } from 'react';
+import {
+  ActivityIndicator,
+  Linking,
+  Pressable,
+  RefreshControl,
+  StyleSheet,
+  TextInput,
+  View,
+} from 'react-native';
 
-import { computeLeetCodeProgress } from '@/analytics/engine';
+import { computeLeetCodeProgress, toLocalDateKey } from '@/analytics/engine';
+import { loadProgressSnapshots, type ProgressSnapshotRecord } from '@/analytics/snapshots';
 import { ActivityHeatmap } from '@/components/activity-heatmap';
 import { CircleButton } from '@/components/circle-button';
 import { FocusDonut } from '@/components/focus-donut';
@@ -21,22 +36,31 @@ import { PlatformBadge } from '@/components/platform-badge';
 import { ProgressBar } from '@/components/progress-bar';
 import { ScreenContainer } from '@/components/screen-container';
 import { SectionHeader } from '@/components/section-header';
+import { Skeleton } from '@/components/skeleton';
 import { Card, Divider } from '@/components/surface';
 import { ThemedText } from '@/components/themed-text';
-import { Radius, Spacing } from '@/constants/theme';
-import { HOME_SUMMARY_FIXTURE } from '@/fixtures/home';
+import { Fonts, Radius, Spacing } from '@/constants/theme';
+import {
+  addChecklistTask,
+  deleteChecklistTask,
+  loadChecklistForDate,
+  toggleChecklistTask,
+  type ChecklistItem,
+} from '@/db/checklist';
 import { useTheme } from '@/hooks/use-theme';
-import { classifyContestPhase } from '@/platforms/contests/normalize';
-import { buildLeetCodeHomeSummary } from '@/platforms/summary';
+import { classifyContestPhase, formatCountdown } from '@/platforms/contests/normalize';
+import { computeReminderTimeUtc, makeContestKey } from '@/platforms/contests/reminders';
+import { buildLeetCodeHomeSummary, buildLeetCodeProblemUrl } from '@/platforms/summary';
 import { buildDailyRecommendations } from '@/recommendations/engine';
 import { useAuthStore } from '@/store/auth';
 import { useContestsStore } from '@/store/contests';
 import { useDataStore } from '@/store/data';
 import { useLeetCodeStore } from '@/store/leetcode';
+import { useRemindersStore } from '@/store/reminders';
 import { useSettingsStore } from '@/store/settings';
-import type { HomeSummary, MissionTask } from '@/types';
 
 const DAY_LABELS = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
+const QUICK_TASK_SUGGESTIONS = ['Solve 1 Medium', 'Review yesterday’s solution', 'Timed 30m drill'];
 
 function formatMonthYear(date: Date): string {
   return date.toLocaleDateString(undefined, { month: 'long', year: 'numeric' });
@@ -54,6 +78,31 @@ function formatShortTime(iso: string | null): string {
   });
 }
 
+function formatRelativeSync(
+  iso: string | null,
+  fromCache: boolean,
+  hasError: boolean,
+  linked: boolean,
+  nowMs: number,
+): string {
+  if (!linked) return 'Not linked';
+  if (hasError && !iso) return 'Sync failed';
+  if (!iso) return 'Pending first sync';
+  const ms = Date.parse(iso);
+  if (!Number.isFinite(ms)) return fromCache ? 'Cached' : 'Synced';
+  const diffMin = Math.max(0, Math.floor((nowMs - ms) / 60_000));
+  const age =
+    diffMin < 1
+      ? 'just now'
+      : diffMin < 60
+        ? `${diffMin}m ago`
+        : diffMin < 1440
+          ? `${Math.floor(diffMin / 60)}h ago`
+          : `${Math.floor(diffMin / 1440)}d ago`;
+  if (hasError) return `Cached · ${age}`;
+  return fromCache ? `Cached · ${age}` : `Synced ${age}`;
+}
+
 function formatLocalStartShort(utcIso: string): string {
   const date = new Date(utcIso);
   if (Number.isNaN(date.getTime())) return 'Date unavailable';
@@ -68,9 +117,12 @@ function formatLocalStartShort(utcIso: string): string {
 
 export default function HomeScreen() {
   const db = useSQLiteContext();
-  const now = useMemo(() => new Date(), []);
-  const nowMs = useMemo(() => now.getTime(), [now]);
   const theme = useTheme();
+  const [nowMs, setNowMs] = useState(() => Date.now());
+  const now = useMemo(() => new Date(nowMs), [nowMs]);
+  const todayKey = useMemo(() => toLocalDateKey(nowMs), [nowMs]);
+  const [selectedDayKey, setSelectedDayKey] = useState<string>(() => toLocalDateKey(Date.now()));
+  const [refreshing, setRefreshing] = useState(false);
 
   const authUser = useAuthStore((state) => state.user);
   const accounts = useDataStore((state) => state.accounts);
@@ -83,16 +135,16 @@ export default function HomeScreen() {
   const syncLeetCode = useLeetCodeStore((state) => state.sync);
 
   const lcContestSlice = useContestsStore((state) => state.platforms.leetcode);
+  const refreshContests = useContestsStore((state) => state.refreshAll);
 
-  const summary = useMemo(
-    () =>
-      buildLeetCodeHomeSummary({
-        accounts,
-        leetcode: { snapshot: lcSnapshot, fromCache: lcFromCache, error: lcError },
-      }),
-    [accounts, lcSnapshot, lcFromCache, lcError],
-  );
+  const reminderSettings = useRemindersStore((state) => state.settings);
+  const reminders = useRemindersStore((state) => state.reminders);
+  const scheduleReminder = useRemindersStore((state) => state.scheduleReminder);
+  const cancelReminder = useRemindersStore((state) => state.cancelReminder);
 
+  const [snapshots, setSnapshots] = useState<ProgressSnapshotRecord[]>([]);
+
+  // Tick every second only when an upcoming contest needs a live countdown.
   const upcomingContests = useMemo(() => {
     const snap = lcContestSlice.snapshot;
     if (!snap) return [];
@@ -107,6 +159,37 @@ export default function HomeScreen() {
         (a, b) => Date.parse(a.startAtUtc) - Date.parse(b.startAtUtc),
       )[0] ?? null,
     [upcomingContests],
+  );
+
+  useEffect(() => {
+    if (!nextContest) return;
+    const timer = setInterval(() => setNowMs(Date.now()), 1_000);
+    return () => clearInterval(timer);
+  }, [nextContest]);
+
+  // Load daily progress snapshots for real weekly deltas.
+  useEffect(() => {
+    if (!authUser) return;
+    let cancelled = false;
+    void loadProgressSnapshots(db, authUser.id, 'leetcode')
+      .then((rows) => {
+        if (!cancelled) setSnapshots(rows);
+      })
+      .catch(() => {
+        if (!cancelled) setSnapshots([]);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [db, authUser, lcSnapshot]);
+
+  const summary = useMemo(
+    () =>
+      buildLeetCodeHomeSummary({
+        accounts,
+        leetcode: { snapshot: lcSnapshot, fromCache: lcFromCache, error: lcError },
+      }),
+    [accounts, lcSnapshot, lcFromCache, lcError],
   );
 
   const daily = useMemo(
@@ -126,29 +209,99 @@ export default function HomeScreen() {
     [lcSnapshot, nowMs],
   );
 
-  const missionQuery = useQuery({
-    queryKey: ['home-summary'],
-    queryFn: async (): Promise<HomeSummary> => HOME_SUMMARY_FIXTURE,
-  });
+  // Real weekly delta computed strictly from recorded SQLite snapshots.
+  const weeklyDeltas = useMemo(() => {
+    if (!authUser || snapshots.length < 2 || !summary.linked) {
+      return { solvedDelta: null as number | null, ratingDelta: null as number | null };
+    }
+    const cutoffKey = toLocalDateKey(nowMs - 7 * 86_400_000);
+    const baseline =
+      [...snapshots].reverse().find((s) => s.snapshotDate <= cutoffKey) ?? snapshots[0];
+    if (!baseline || baseline.snapshotDate === todayKey) {
+      return { solvedDelta: null, ratingDelta: null };
+    }
+    const solvedDelta =
+      summary.solvedTotal !== null && baseline.payload.totalSolved !== null
+        ? summary.solvedTotal - baseline.payload.totalSolved
+        : null;
+    const ratingDelta =
+      summary.contestRating !== null && baseline.payload.rating !== null
+        ? summary.contestRating - baseline.payload.rating
+        : null;
+    return { solvedDelta, ratingDelta };
+  }, [
+    authUser,
+    snapshots,
+    summary.linked,
+    summary.solvedTotal,
+    summary.contestRating,
+    nowMs,
+    todayKey,
+  ]);
 
-  // 7-day Monday-start calendar week strip (matching Schedule reference screen).
+  // 7-day Monday-start week strip with live activity dots.
+  const activityByDate = useMemo(() => {
+    const map = new Map<string, number>();
+    for (const point of progress.activity.dailySeries) {
+      map.set(point.dateKey, point.uniqueSolved);
+    }
+    return map;
+  }, [progress.activity.dailySeries]);
+
   const weekDays = useMemo(() => {
-    const dayOfWeek = (now.getDay() + 6) % 7; // Mon=0..Sun=6
+    const dayOfWeek = (now.getDay() + 6) % 7;
     const start = new Date(now.getFullYear(), now.getMonth(), now.getDate() - dayOfWeek);
     return DAY_LABELS.map((label, i) => {
       const d = new Date(start.getFullYear(), start.getMonth(), start.getDate() + i);
-      return { label, day: d.getDate(), isToday: i === dayOfWeek };
+      const dateKey = toLocalDateKey(d.getTime());
+      return {
+        label,
+        day: d.getDate(),
+        dateKey,
+        isToday: i === dayOfWeek,
+        solved: activityByDate.get(dateKey) ?? 0,
+      };
     });
-  }, [now]);
+  }, [now, activityByDate]);
+
+  const selectedDay = weekDays.find((d) => d.dateKey === selectedDayKey) ?? weekDays[0];
 
   const solvedToday = daily.solvedTodayCount;
+  const goalMet = solvedToday !== null && solvedToday >= dailyGoal;
   const activity = progress.activity;
   const nextRecommendation = daily.recommendations[0] ?? null;
 
-  const handleSync = () => {
+  // Pinned revision nudge: oldest accepted problem from the synced feed.
+  const revisionCandidate = useMemo(() => {
+    if (!lcSnapshot || lcSnapshot.recentAccepted.length === 0) return null;
+    const sorted = [...lcSnapshot.recentAccepted].sort(
+      (a, b) => Date.parse(a.submittedAt) - Date.parse(b.submittedAt),
+    );
+    return sorted[0];
+  }, [lcSnapshot]);
+
+  const handleSync = useCallback(async () => {
+    setNowMs(Date.now());
     if (!authUser || !summary.username) return;
-    void syncLeetCode(db, authUser.id, summary.username);
-  };
+    await syncLeetCode(db, authUser.id, summary.username);
+  }, [authUser, db, summary.username, syncLeetCode]);
+
+  const handlePullRefresh = useCallback(async () => {
+    setRefreshing(true);
+    try {
+      await Promise.all([
+        authUser && summary.username
+          ? syncLeetCode(db, authUser.id, summary.username)
+          : Promise.resolve(),
+        refreshContests(db),
+      ]);
+      setNowMs(Date.now());
+    } finally {
+      setRefreshing(false);
+    }
+  }, [authUser, db, refreshContests, summary.username, syncLeetCode]);
+
+  const showSkeleton = lcSyncing && !lcSnapshot && summary.linked;
 
   const donutSegments =
     summary.linked && summary.solvedTotal !== null && summary.solvedTotal > 0
@@ -159,17 +312,47 @@ export default function HomeScreen() {
         ]
       : null;
 
+  const nextContestKey = nextContest ? makeContestKey(nextContest.platform, nextContest.id) : null;
+  const nextContestReminder = nextContestKey ? (reminders[nextContestKey] ?? null) : null;
+  const nextContestCountdown = nextContest
+    ? formatCountdown(Date.parse(nextContest.startAtUtc), nowMs)
+    : null;
+  const canRemindNextContest =
+    nextContest !== null &&
+    reminderSettings.enabled &&
+    computeReminderTimeUtc(nextContest.startAtUtc, reminderSettings.defaultLeadMinutes, nowMs) !==
+      null;
+
   return (
     <ScreenContainer
       tabBarSpace
+      refreshControl={
+        <RefreshControl
+          refreshing={refreshing}
+          onRefresh={() => void handlePullRefresh()}
+          tintColor={theme.muted}
+          colors={[theme.accentBlue]}
+        />
+      }
       header={
         <View style={styles.header}>
-          <ThemedText variant="hero">Today</ThemedText>
+          <View style={styles.headerTitleCol}>
+            <ThemedText variant="hero">Today</ThemedText>
+            <ThemedText variant="small" themeColor="muted">
+              {formatRelativeSync(
+                summary.lastUpdatedAt,
+                lcFromCache,
+                Boolean(lcError),
+                summary.linked,
+                nowMs,
+              )}
+            </ThemedText>
+          </View>
           <View style={styles.headerActions}>
             {summary.linked ? (
               <CircleButton
                 size={40}
-                onPress={handleSync}
+                onPress={() => void handleSync()}
                 disabled={lcSyncing}
                 accessibilityLabel="Sync LeetCode data"
               >
@@ -191,84 +374,161 @@ export default function HomeScreen() {
         </View>
       }
     >
-      {/* ── Week calendar strip (mirrors Schedule reference) ─────────── */}
+      {/* ── Interactive 7-day calendar strip with activity dots ───────── */}
       <View style={styles.weekBlock}>
-        <ThemedText variant="heading">{formatMonthYear(now)}</ThemedText>
+        <View style={styles.weekHeader}>
+          <ThemedText variant="heading">{formatMonthYear(now)}</ThemedText>
+          {selectedDay && activity.hasSubmissionData ? (
+            <ThemedText variant="small" themeColor="muted">
+              {selectedDay.label} {selectedDay.day} ·{' '}
+              {selectedDay.solved > 0 ? `${selectedDay.solved} solved` : 'No accepts'}
+            </ThemedText>
+          ) : null}
+        </View>
         <View style={styles.weekStrip}>
-          {weekDays.map((item) => (
-            <View
-              key={item.label}
-              style={[
-                styles.dayCol,
-                item.isToday && {
-                  backgroundColor: theme.backgroundElement,
-                  borderRadius: Radius.md,
-                },
-              ]}
-            >
-              <ThemedText
-                variant="eyebrow"
-                style={{ color: item.isToday ? theme.accentBlue : theme.muted }}
+          {weekDays.map((item) => {
+            const selected = item.dateKey === selectedDayKey;
+            return (
+              <Pressable
+                key={item.dateKey}
+                onPress={() => setSelectedDayKey(item.dateKey)}
+                accessibilityRole="button"
+                accessibilityState={{ selected }}
+                accessibilityLabel={`${item.label} ${item.day}${item.solved > 0 ? `, ${item.solved} solved` : ''}`}
+                style={({ pressed }) => [
+                  styles.dayCol,
+                  (selected || item.isToday) && {
+                    backgroundColor: selected ? theme.backgroundElement : 'transparent',
+                    borderRadius: Radius.md,
+                  },
+                  pressed && styles.pressed,
+                ]}
               >
-                {item.label}
-              </ThemedText>
-              <ThemedText
-                variant="smallBold"
-                style={{ color: item.isToday ? theme.accentBlue : theme.text }}
-              >
-                {item.day}
-              </ThemedText>
-            </View>
-          ))}
+                <ThemedText
+                  variant="eyebrow"
+                  style={{ color: item.isToday ? theme.accentBlue : theme.muted }}
+                >
+                  {item.label}
+                </ThemedText>
+                <ThemedText
+                  variant="smallBold"
+                  style={{ color: item.isToday ? theme.accentBlue : theme.text }}
+                >
+                  {item.day}
+                </ThemedText>
+                <View
+                  style={[
+                    styles.activityDot,
+                    {
+                      backgroundColor: item.solved > 0 ? theme.success : 'transparent',
+                    },
+                  ]}
+                />
+              </Pressable>
+            );
+          })}
         </View>
       </View>
 
-      {/* ── Daily goal + Streak / Rating compact tile card ────────────── */}
+      {/* ── Daily goal + Streak / Week / Rating (with Skeleton & deltas) ── */}
       <Card>
-        <View style={styles.goalHeader}>
-          <ThemedText variant="subtitle">
-            {solvedToday !== null
-              ? `${solvedToday} / ${dailyGoal} solved today`
-              : `Goal · ${dailyGoal}/day`}
-          </ThemedText>
-          <ThemedText variant="small" themeColor="muted">
-            {summary.linked ? `@${summary.username}` : 'Not linked'}
-          </ThemedText>
-        </View>
-        <View style={styles.goalBar}>
-          <ProgressBar value={solvedToday ?? 0} max={Math.max(dailyGoal, 1)} height={5} />
-        </View>
-        <View style={[styles.tileRow, { borderTopColor: theme.track }]}>
-          <View style={styles.statTile}>
-            <ThemedText variant="metric">
-              {activity.hasSubmissionData ? `${activity.currentStreakDays ?? 0}d` : '—'}
-            </ThemedText>
-            <ThemedText variant="eyebrow" themeColor="muted">
-              Streak
-            </ThemedText>
+        {showSkeleton ? (
+          <View style={styles.skeletonWrap}>
+            <Skeleton width="55%" height={18} />
+            <Skeleton width="100%" height={6} radius={99} />
+            <View style={styles.tileRow}>
+              <Skeleton width="24%" height={34} />
+              <Skeleton width="24%" height={34} />
+              <Skeleton width="24%" height={34} />
+            </View>
           </View>
-          <View style={[styles.statDivider, { backgroundColor: theme.track }]} />
-          <View style={styles.statTile}>
-            <ThemedText variant="metric">
-              {activity.hasSubmissionData ? `${activity.weeklyUniqueSolved ?? 0}` : '—'}
-            </ThemedText>
-            <ThemedText variant="eyebrow" themeColor="muted">
-              This week
-            </ThemedText>
-          </View>
-          <View style={[styles.statDivider, { backgroundColor: theme.track }]} />
-          <View style={styles.statTile}>
-            <ThemedText variant="metric">
-              {summary.contestRating !== null ? String(summary.contestRating) : '—'}
-            </ThemedText>
-            <ThemedText variant="eyebrow" themeColor="muted">
-              Rating
-            </ThemedText>
-          </View>
-        </View>
+        ) : (
+          <>
+            <View style={styles.goalHeader}>
+              <View style={styles.goalTitleRow}>
+                <ThemedText variant="subtitle">
+                  {solvedToday !== null
+                    ? `${solvedToday} / ${dailyGoal} solved today`
+                    : `Goal · ${dailyGoal}/day`}
+                </ThemedText>
+                {goalMet ? (
+                  <View style={styles.goalMetBadge}>
+                    <CheckCircle2 size={14} color={theme.success} strokeWidth={2} />
+                    <ThemedText variant="smallBold" style={{ color: theme.success }}>
+                      Goal met
+                    </ThemedText>
+                  </View>
+                ) : null}
+              </View>
+              <ThemedText variant="small" themeColor="muted">
+                {summary.linked ? `@${summary.username}` : 'Not linked'}
+              </ThemedText>
+            </View>
+
+            <View style={styles.goalBar}>
+              <ProgressBar
+                value={solvedToday ?? 0}
+                max={Math.max(dailyGoal, 1)}
+                height={5}
+                color={goalMet ? theme.success : undefined}
+              />
+            </View>
+
+            <View style={[styles.tileRow, { borderTopColor: theme.track }]}>
+              <View style={styles.statTile}>
+                <ThemedText variant="metric">
+                  {activity.hasSubmissionData ? `${activity.currentStreakDays ?? 0}d` : '—'}
+                </ThemedText>
+                <ThemedText variant="eyebrow" themeColor="muted">
+                  Streak
+                </ThemedText>
+              </View>
+              <View style={[styles.statDivider, { backgroundColor: theme.track }]} />
+              <View style={styles.statTile}>
+                <ThemedText variant="metric">
+                  {activity.hasSubmissionData ? `${activity.weeklyUniqueSolved ?? 0}` : '—'}
+                </ThemedText>
+                <ThemedText
+                  variant="eyebrow"
+                  style={{
+                    color:
+                      weeklyDeltas.solvedDelta !== null && weeklyDeltas.solvedDelta > 0
+                        ? theme.success
+                        : theme.muted,
+                  }}
+                >
+                  {weeklyDeltas.solvedDelta !== null
+                    ? `${weeklyDeltas.solvedDelta >= 0 ? '+' : ''}${weeklyDeltas.solvedDelta} vs 7d`
+                    : 'This week'}
+                </ThemedText>
+              </View>
+              <View style={[styles.statDivider, { backgroundColor: theme.track }]} />
+              <View style={styles.statTile}>
+                <ThemedText variant="metric">
+                  {summary.contestRating !== null ? String(summary.contestRating) : '—'}
+                </ThemedText>
+                <ThemedText
+                  variant="eyebrow"
+                  style={{
+                    color:
+                      weeklyDeltas.ratingDelta !== null && weeklyDeltas.ratingDelta > 0
+                        ? theme.success
+                        : weeklyDeltas.ratingDelta !== null && weeklyDeltas.ratingDelta < 0
+                          ? theme.danger
+                          : theme.muted,
+                  }}
+                >
+                  {weeklyDeltas.ratingDelta !== null
+                    ? `${weeklyDeltas.ratingDelta >= 0 ? '+' : ''}${weeklyDeltas.ratingDelta} vs 7d`
+                    : 'Rating'}
+                </ThemedText>
+              </View>
+            </View>
+          </>
+        )}
       </Card>
 
-      {/* ── Focus distribution donut (mirrors reference Library/Insights card) ── */}
+      {/* ── Focus distribution donut ──────────────────────────────────── */}
       {donutSegments ? (
         <View style={styles.section}>
           <SectionHeader
@@ -287,7 +547,7 @@ export default function HomeScreen() {
         </View>
       ) : null}
 
-      {/* ── Activity heatmap (mirrors reference GitHub commits card) ─── */}
+      {/* ── Activity heatmap ──────────────────────────────────────────── */}
       {activity.hasSubmissionData ? (
         <View style={styles.section}>
           <SectionHeader title="Activity" />
@@ -300,21 +560,21 @@ export default function HomeScreen() {
         </View>
       ) : null}
 
-      {/* ── Suggested next card ──────────────────────────────────────── */}
+      {/* ── Suggested next + Pinned revision nudge ────────────────────── */}
       <View style={styles.section}>
-        <SectionHeader title="Suggested next" />
-        <Pressable
-          onPress={() => {
-            if (nextRecommendation?.problemUrl) {
-              void Linking.openURL(nextRecommendation.problemUrl);
-            } else {
-              router.push('/practice');
-            }
-          }}
-          accessibilityRole="button"
-          style={({ pressed }) => pressed && styles.pressed}
-        >
-          <Card style={styles.nextCard}>
+        <SectionHeader title="Up next" />
+        <Card padded={false}>
+          <Pressable
+            onPress={() => {
+              if (nextRecommendation?.problemUrl) {
+                void Linking.openURL(nextRecommendation.problemUrl);
+              } else {
+                router.push('/practice');
+              }
+            }}
+            accessibilityRole="button"
+            style={({ pressed }) => [styles.upNextRow, pressed && styles.pressed]}
+          >
             <View style={styles.nextText}>
               <ThemedText variant="heading" numberOfLines={2}>
                 {nextRecommendation
@@ -329,10 +589,112 @@ export default function HomeScreen() {
                   : 'Recommendations stay grounded in your synced LeetCode history.'}
               </ThemedText>
             </View>
-            <ArrowRight size={17} color={theme.strong} strokeWidth={1.75} />
-          </Card>
-        </Pressable>
+            <ArrowRight size={16} color={theme.strong} strokeWidth={1.75} />
+          </Pressable>
+
+          {revisionCandidate ? (
+            <>
+              <Divider />
+              <Pressable
+                onPress={() => {
+                  const url = buildLeetCodeProblemUrl(revisionCandidate.titleSlug);
+                  if (url) {
+                    void Linking.openURL(url);
+                  } else {
+                    router.push('/practice');
+                  }
+                }}
+                accessibilityRole="link"
+                style={({ pressed }) => [styles.upNextRow, pressed && styles.pressed]}
+              >
+                <RotateCcw size={15} color={theme.muted} strokeWidth={1.75} />
+                <View style={styles.nextText}>
+                  <ThemedText variant="smallBold" numberOfLines={1}>
+                    Revision due · {revisionCandidate.title}
+                  </ThemedText>
+                  <ThemedText variant="small" themeColor="muted">
+                    Accepted {formatShortTime(revisionCandidate.submittedAt)} · re-solve from memory
+                  </ThemedText>
+                </View>
+                <ChevronRight size={15} color={theme.muted} strokeWidth={1.75} />
+              </Pressable>
+            </>
+          ) : null}
+        </Card>
       </View>
+
+      {/* ── Next contest with live countdown + 1-tap bell toggle ──────── */}
+      {nextContest ? (
+        <View style={styles.section}>
+          <SectionHeader
+            title="Next contest"
+            trailing={
+              <Pressable onPress={() => router.push('/contests')} accessibilityRole="link">
+                <ThemedText variant="smallBold" themeColor="muted">
+                  Schedule
+                </ThemedText>
+              </Pressable>
+            }
+          />
+          <Card padded={false}>
+            <ListRow
+              onPress={() => router.push('/contests')}
+              title={
+                <ThemedText variant="heading" numberOfLines={1}>
+                  {nextContest.name}
+                </ThemedText>
+              }
+              subtitle={
+                <View style={styles.inlineMeta}>
+                  <PlatformBadge platform="leetcode" size="sm" />
+                  <ThemedText variant="small" themeColor="muted">
+                    {formatLocalStartShort(nextContest.startAtUtc)}
+                  </ThemedText>
+                </View>
+              }
+              trailing={
+                <View style={styles.contestTrailing}>
+                  {nextContestCountdown ? (
+                    <ThemedText variant="code">{nextContestCountdown}</ThemedText>
+                  ) : null}
+                  {canRemindNextContest || nextContestReminder ? (
+                    <Pressable
+                      onPress={() => {
+                        if (!nextContestKey) return;
+                        if (nextContestReminder) {
+                          void cancelReminder(db, nextContestKey);
+                        } else {
+                          void scheduleReminder(db, nextContest);
+                        }
+                      }}
+                      hitSlop={8}
+                      accessibilityRole="button"
+                      accessibilityLabel={
+                        nextContestReminder
+                          ? `Cancel reminder for ${nextContest.name}`
+                          : `Remind me before ${nextContest.name}`
+                      }
+                      style={({ pressed }) => [
+                        styles.bellBtn,
+                        nextContestReminder && { backgroundColor: theme.track },
+                        pressed && styles.pressed,
+                      ]}
+                    >
+                      {nextContestReminder ? (
+                        <Bell size={15} color={theme.text} strokeWidth={2} />
+                      ) : (
+                        <BellOff size={15} color={theme.muted} strokeWidth={1.75} />
+                      )}
+                    </Pressable>
+                  ) : (
+                    <ChevronRight size={15} color={theme.muted} strokeWidth={1.75} />
+                  )}
+                </View>
+              }
+            />
+          </Card>
+        </View>
+      ) : null}
 
       {/* ── Recent accepted ──────────────────────────────────────────── */}
       {summary.recentActivity.length > 0 ? (
@@ -375,43 +737,8 @@ export default function HomeScreen() {
         </View>
       ) : null}
 
-      {/* ── Next contest ─────────────────────────────────────────────── */}
-      {nextContest ? (
-        <View style={styles.section}>
-          <SectionHeader
-            title="Next contest"
-            trailing={
-              <Pressable onPress={() => router.push('/contests')} accessibilityRole="link">
-                <ThemedText variant="smallBold" themeColor="muted">
-                  Schedule
-                </ThemedText>
-              </Pressable>
-            }
-          />
-          <Card padded={false}>
-            <ListRow
-              onPress={() => router.push('/contests')}
-              title={
-                <ThemedText variant="heading" numberOfLines={1}>
-                  {nextContest.name}
-                </ThemedText>
-              }
-              subtitle={
-                <View style={styles.inlineMeta}>
-                  <PlatformBadge platform="leetcode" size="sm" />
-                  <ThemedText variant="small" themeColor="muted">
-                    {formatLocalStartShort(nextContest.startAtUtc)}
-                  </ThemedText>
-                </View>
-              }
-              trailing={<ChevronRight size={15} color={theme.muted} strokeWidth={1.75} />}
-            />
-          </Card>
-        </View>
-      ) : null}
-
-      {/* ── Checklist (sample — mirrors Schedule checklist card) ─────── */}
-      {missionQuery.data ? <ChecklistCard summary={missionQuery.data} /> : null}
+      {/* ── Real SQLite-backed daily checklist ────────────────────────── */}
+      <DailyChecklistSection userId={authUser?.id ?? null} dateKey={todayKey} />
 
       {lcError ? (
         <ThemedText variant="small" themeColor="danger">
@@ -422,73 +749,188 @@ export default function HomeScreen() {
   );
 }
 
-function ChecklistCard({ summary }: { summary: HomeSummary }) {
+function DailyChecklistSection({ userId, dateKey }: { userId: string | null; dateKey: string }) {
+  const db = useSQLiteContext();
   const theme = useTheme();
-  const [overrides, setOverrides] = useState<Record<string, boolean>>({});
-  const doneCount = summary.mission.filter((task) => isDone(task, overrides)).length;
+  const [items, setItems] = useState<ChecklistItem[]>([]);
+  const [adding, setAdding] = useState(false);
+  const [draft, setDraft] = useState('');
 
-  const toggleTask = (task: MissionTask) => {
-    setOverrides((current) => ({ ...current, [task.id]: !isDone(task, current) }));
+  useEffect(() => {
+    if (!userId) return;
+    let cancelled = false;
+    void loadChecklistForDate(db, userId, dateKey)
+      .then((rows) => {
+        if (!cancelled) setItems(rows);
+      })
+      .catch(() => {
+        if (!cancelled) setItems([]);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [db, userId, dateKey]);
+
+  const handleAdd = async (text?: string) => {
+    if (!userId) return;
+    const title = (text ?? draft).trim();
+    if (!title) return;
+    try {
+      const created = await addChecklistTask(db, userId, dateKey, title);
+      setItems((prev) => [...prev, created]);
+      setDraft('');
+      setAdding(false);
+    } catch {
+      // Ignore empty input errors.
+    }
   };
+
+  const handleToggle = async (item: ChecklistItem) => {
+    if (!userId) return;
+    const next = !item.done;
+    setItems((prev) => prev.map((row) => (row.id === item.id ? { ...row, done: next } : row)));
+    await toggleChecklistTask(db, userId, item.id, next);
+  };
+
+  const handleDelete = async (id: number) => {
+    if (!userId) return;
+    setItems((prev) => prev.filter((row) => row.id !== id));
+    await deleteChecklistTask(db, userId, id);
+  };
+
+  const doneCount = items.filter((item) => item.done).length;
 
   return (
     <View style={styles.section}>
       <SectionHeader
         title="Checklist"
         trailing={
-          <ThemedText variant="code" themeColor="muted">
-            {doneCount}/{summary.mission.length}
-          </ThemedText>
+          <View style={styles.checklistHeaderTrailing}>
+            {items.length > 0 ? (
+              <ThemedText variant="code" themeColor="muted">
+                {doneCount}/{items.length}
+              </ThemedText>
+            ) : null}
+            <CircleButton
+              size={30}
+              onPress={() => setAdding((prev) => !prev)}
+              accessibilityLabel={adding ? 'Close add task' : 'Add daily task'}
+            >
+              {adding ? (
+                <X size={14} color={theme.strong} strokeWidth={2} />
+              ) : (
+                <Plus size={14} color={theme.strong} strokeWidth={2} />
+              )}
+            </CircleButton>
+          </View>
         }
       />
+
       <Card padded={false}>
-        {summary.mission.map((task, index) => {
-          const done = isDone(task, overrides);
-          return (
-            <View key={task.id}>
-              {index > 0 ? <Divider inset={48} /> : null}
-              <Pressable
-                onPress={() => toggleTask(task)}
-                accessibilityRole="checkbox"
-                accessibilityState={{ checked: done }}
-                style={({ pressed }) => [styles.checkRow, pressed && styles.pressed]}
-              >
-                <View
-                  style={[
-                    styles.checkCircle,
-                    {
-                      backgroundColor: done ? theme.accentBlue : 'transparent',
-                      borderColor: done ? theme.accentBlue : theme.muted,
-                    },
+        {adding ? (
+          <View style={styles.addRow}>
+            <TextInput
+              value={draft}
+              onChangeText={setDraft}
+              placeholder="Add a focus task for today…"
+              placeholderTextColor={theme.muted}
+              autoFocus
+              returnKeyType="done"
+              onSubmitEditing={() => void handleAdd()}
+              style={[styles.addInput, { color: theme.text }]}
+            />
+            <Pressable
+              onPress={() => void handleAdd()}
+              accessibilityRole="button"
+              accessibilityLabel="Save task"
+              style={({ pressed }) => [
+                styles.addSaveBtn,
+                { backgroundColor: theme.primaryBg },
+                pressed && styles.pressed,
+              ]}
+            >
+              <ThemedText variant="smallBold" style={{ color: theme.primaryText }}>
+                Add
+              </ThemedText>
+            </Pressable>
+          </View>
+        ) : null}
+
+        {items.length === 0 && !adding ? (
+          <View style={styles.emptyChecklist}>
+            <ThemedText variant="small" themeColor="muted">
+              No tasks for today yet. Tap a template or + to add one.
+            </ThemedText>
+            <View style={styles.templateRow}>
+              {QUICK_TASK_SUGGESTIONS.map((label) => (
+                <Pressable
+                  key={label}
+                  onPress={() => void handleAdd(label)}
+                  accessibilityRole="button"
+                  style={({ pressed }) => [
+                    styles.templateChip,
+                    { backgroundColor: theme.track },
+                    pressed && styles.pressed,
                   ]}
                 >
-                  {done ? <Check size={12} color="#FFFFFF" strokeWidth={2.5} /> : null}
-                </View>
-                <View style={styles.checkText}>
+                  <ThemedText variant="label" themeColor="textSecondary">
+                    + {label}
+                  </ThemedText>
+                </Pressable>
+              ))}
+            </View>
+          </View>
+        ) : (
+          items.map((task, index) => (
+            <View key={task.id}>
+              {index > 0 || adding ? <Divider inset={48} /> : null}
+              <View style={styles.checkRow}>
+                <Pressable
+                  onPress={() => void handleToggle(task)}
+                  accessibilityRole="checkbox"
+                  accessibilityState={{ checked: task.done }}
+                  style={({ pressed }) => [styles.checkTap, pressed && styles.pressed]}
+                >
+                  <View
+                    style={[
+                      styles.checkCircle,
+                      {
+                        backgroundColor: task.done ? theme.accentBlue : 'transparent',
+                        borderColor: task.done ? theme.accentBlue : theme.muted,
+                      },
+                    ]}
+                  >
+                    {task.done ? <Check size={12} color="#FFFFFF" strokeWidth={2.5} /> : null}
+                  </View>
                   <ThemedText
                     variant="default"
-                    style={
-                      done ? { textDecorationLine: 'line-through', color: theme.muted } : undefined
-                    }
-                    numberOfLines={1}
+                    style={[
+                      styles.checkLabel,
+                      task.done
+                        ? { textDecorationLine: 'line-through', color: theme.muted }
+                        : undefined,
+                    ]}
+                    numberOfLines={2}
                   >
                     {task.title}
                   </ThemedText>
-                  <ThemedText variant="small" themeColor="muted" numberOfLines={1}>
-                    {task.detail} · {task.minutes}m
-                  </ThemedText>
-                </View>
-              </Pressable>
+                </Pressable>
+                <Pressable
+                  onPress={() => void handleDelete(task.id)}
+                  hitSlop={8}
+                  accessibilityRole="button"
+                  accessibilityLabel={`Delete ${task.title}`}
+                  style={({ pressed }) => [styles.deleteBtn, pressed && styles.pressed]}
+                >
+                  <Trash2 size={14} color={theme.muted} strokeWidth={1.75} />
+                </Pressable>
+              </View>
             </View>
-          );
-        })}
+          ))
+        )}
       </Card>
     </View>
   );
-}
-
-function isDone(task: MissionTask, overrides: Record<string, boolean>): boolean {
-  return overrides[task.id] ?? task.done;
 }
 
 const styles = StyleSheet.create({
@@ -499,6 +941,9 @@ const styles = StyleSheet.create({
     gap: Spacing.two,
     paddingTop: Spacing.two,
   },
+  headerTitleCol: {
+    gap: 1,
+  },
   headerActions: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -506,6 +951,12 @@ const styles = StyleSheet.create({
   },
   weekBlock: {
     gap: 10,
+  },
+  weekHeader: {
+    flexDirection: 'row',
+    alignItems: 'baseline',
+    justifyContent: 'space-between',
+    gap: Spacing.two,
   },
   weekStrip: {
     flexDirection: 'row',
@@ -518,11 +969,32 @@ const styles = StyleSheet.create({
     gap: 4,
     paddingVertical: 8,
   },
+  activityDot: {
+    width: 4,
+    height: 4,
+    borderRadius: 2,
+    marginTop: 1,
+  },
+  skeletonWrap: {
+    gap: 14,
+    paddingVertical: 4,
+  },
   goalHeader: {
     flexDirection: 'row',
-    alignItems: 'baseline',
+    alignItems: 'center',
     justifyContent: 'space-between',
     gap: Spacing.two,
+  },
+  goalTitleRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    flexShrink: 1,
+  },
+  goalMetBadge: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
   },
   goalBar: {
     marginTop: 12,
@@ -531,6 +1003,7 @@ const styles = StyleSheet.create({
   tileRow: {
     flexDirection: 'row',
     alignItems: 'center',
+    justifyContent: 'space-between',
     borderTopWidth: 1,
     paddingTop: 14,
   },
@@ -546,26 +1019,83 @@ const styles = StyleSheet.create({
   section: {
     gap: 10,
   },
-  nextCard: {
+  upNextRow: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 14,
+    gap: 12,
+    paddingHorizontal: 16,
+    paddingVertical: 14,
   },
   nextText: {
     flex: 1,
-    gap: 3,
+    gap: 2,
   },
   inlineMeta: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: Spacing.two,
   },
+  contestTrailing: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+  },
+  bellBtn: {
+    width: 30,
+    height: 30,
+    borderRadius: Radius.sm,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  checklistHeaderTrailing: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+  },
+  addRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+    paddingHorizontal: 16,
+    paddingVertical: 10,
+  },
+  addInput: {
+    flex: 1,
+    fontFamily: Fonts.regular,
+    fontSize: 14.5,
+    paddingVertical: 6,
+  },
+  addSaveBtn: {
+    borderRadius: Radius.pill,
+    paddingVertical: 6,
+    paddingHorizontal: 14,
+  },
+  emptyChecklist: {
+    padding: 16,
+    gap: 10,
+  },
+  templateRow: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: 6,
+  },
+  templateChip: {
+    borderRadius: Radius.pill,
+    paddingVertical: 6,
+    paddingHorizontal: 11,
+  },
   checkRow: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 12,
     paddingHorizontal: 16,
-    paddingVertical: 13,
+    paddingVertical: 12,
+    gap: 8,
+  },
+  checkTap: {
+    flex: 1,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 12,
   },
   checkCircle: {
     width: 20,
@@ -575,9 +1105,11 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
   },
-  checkText: {
+  checkLabel: {
     flex: 1,
-    gap: 1,
+  },
+  deleteBtn: {
+    padding: 6,
   },
   pressed: {
     opacity: 0.65,
