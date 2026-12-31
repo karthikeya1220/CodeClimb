@@ -10,7 +10,6 @@
     "ios": {
       "bundleIdentifier": "com.codeclimb.app",
       "supportsTablet": false,
-      "icon": "./assets/expo.icon",
       "infoPlist": {
         "CADisableMinimumFrameDurationOnPhone": true
       }
