@@ -67,7 +67,7 @@ export function LoadingState({ label = 'Loading…' }: LoadingStateProps) {
   const theme = useTheme();
 
   return (
-    <View style={styles.wrap}>
+    <View style={styles.wrap} accessibilityLiveRegion="polite">
       <ActivityIndicator color={theme.accent} />
       <ThemedText variant="small" themeColor="textSecondary">
         {label}
@@ -106,9 +106,11 @@ export function ErrorState({
       {onRetry ? (
         <Pressable
           onPress={onRetry}
+          pressRetentionOffset={8}
           accessibilityRole="button"
           style={({ pressed }) => [
             styles.action,
+            styles.actionWithIcon,
             { backgroundColor: theme.backgroundElement },
             isDark ? Shadow.circleDark : Shadow.circle,
             pressed && styles.pressed,
@@ -180,9 +182,14 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     gap: Spacing.one + 2,
     marginTop: Spacing.two,
-    paddingVertical: 9,
+    paddingVertical: 10,
     paddingHorizontal: Spacing.four,
     borderRadius: Radius.pill,
+    minHeight: 40,
+  },
+  actionWithIcon: {
+    paddingLeft: 16, // optical alignment: 2px less on icon side
+    paddingRight: 18,
   },
   pressed: {
     opacity: 0.62,

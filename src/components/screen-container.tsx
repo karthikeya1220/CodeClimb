@@ -55,7 +55,9 @@ export function ScreenContainer({
                   {eyebrow}
                 </ThemedText>
               ) : null}
-              <ThemedText variant="hero">{title}</ThemedText>
+              <ThemedText variant="hero" accessibilityRole="header">
+                {title}
+              </ThemedText>
               {subtitle ? (
                 <ThemedText variant="small" themeColor="textSecondary">
                   {subtitle}
@@ -79,6 +81,7 @@ export function ScreenContainer({
           style={styles.scroll}
           contentContainerStyle={[styles.scrollContent, { paddingBottom: bottomPadding }]}
           showsVerticalScrollIndicator={false}
+          overScrollMode="never"
           keyboardShouldPersistTaps="handled"
           refreshControl={refreshControl}
         >

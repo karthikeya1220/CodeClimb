@@ -4,11 +4,11 @@ import { StyleSheet, View } from 'react-native';
 import { Gesture, GestureDetector } from 'react-native-gesture-handler';
 import Animated, {
   ReduceMotion,
-  runOnJS,
   useAnimatedStyle,
   useSharedValue,
   withSpring,
 } from 'react-native-reanimated';
+import { scheduleOnRN } from 'react-native-worklets';
 
 import { useTheme } from '@/hooks/use-theme';
 import { hapticImpact, hapticSuccess, hapticWarning } from '@/utils/haptics';
@@ -65,11 +65,11 @@ export function SwipeRow({
     })
     .onEnd(() => {
       if (tx.get() >= THRESHOLD && onSwipeRight) {
-        runOnJS(handleRight)();
+        scheduleOnRN(handleRight);
       } else if (tx.get() <= -THRESHOLD && onSwipeLeft) {
-        runOnJS(handleLeft)();
+        scheduleOnRN(handleLeft);
       }
-      tx.set(withSpring(0, { damping: 18, stiffness: 220, reduceMotion: ReduceMotion.System }));
+      tx.set(withSpring(0, { duration: 320, dampingRatio: 0.82, reduceMotion: ReduceMotion.System }));
     });
 
   const fgStyle = useAnimatedStyle(() => ({

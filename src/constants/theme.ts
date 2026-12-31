@@ -196,7 +196,7 @@ export const Radius = {
 
 export const BottomTabInset = Platform.select({ ios: 50, android: 72 }) ?? 0;
 export const MaxContentWidth = 640;
-export const FloatingTabBarSpace = 104;
+export const FloatingTabBarSpace = 112;
 export const Hairline = StyleSheet.hairlineWidth;
 
 /**

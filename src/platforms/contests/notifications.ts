@@ -62,11 +62,15 @@ export function createExpoNotificationScheduler(): NotificationScheduler {
 
     async ensureChannel() {
       if (Platform.OS === 'android') {
-        await setNotificationChannelAsync(CONTEST_REMINDER_CHANNEL_ID, {
-          name: 'Contest reminders',
-          importance: AndroidImportance.HIGH,
-          sound: 'default',
-        });
+        try {
+          await setNotificationChannelAsync(CONTEST_REMINDER_CHANNEL_ID, {
+            name: 'Contest reminders',
+            importance: AndroidImportance.HIGH,
+          });
+        } catch {
+          // Known Expo Go / scoped Android channel-manager NPE on SDK 58:
+          // do not fail reminder toggles with an unhandled rejection.
+        }
       }
     },
 

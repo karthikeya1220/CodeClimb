@@ -395,7 +395,7 @@ export default function PracticeScreen() {
           <View style={styles.flex1}>
             <ThemedText variant="section">Problem catalog</ThemedText>
             <ThemedText variant="small" themeColor="muted">
-              Sample fixture list · {filtered.length} shown
+              Curated local set (not synced) · {filtered.length} shown
             </ThemedText>
           </View>
           {catalogOpen ? (

@@ -65,6 +65,7 @@ export function ListRow({
     return (
       <Pressable
         onPress={onPress}
+        pressRetentionOffset={8}
         accessibilityRole={accessibilityRole as 'button'}
         accessibilityLabel={accessibilityLabel}
         accessibilityState={accessibilityState as never}
@@ -91,10 +92,10 @@ const styles = StyleSheet.create({
   row: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: Spacing.two,
+    gap: 12,
     paddingVertical: 14,
     paddingHorizontal: 16,
-    minHeight: 56,
+    minHeight: 58,
   },
   leading: {
     alignItems: 'center',
