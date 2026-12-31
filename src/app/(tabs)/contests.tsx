@@ -9,15 +9,7 @@ import {
   RefreshCw,
 } from 'lucide-react-native';
 import { useEffect, useMemo, useState } from 'react';
-import {
-  ActivityIndicator,
-  Linking,
-  Pressable,
-  ScrollView,
-  StyleSheet,
-  Switch,
-  View,
-} from 'react-native';
+import { ActivityIndicator, Linking, Pressable, StyleSheet, Switch, View } from 'react-native';
 
 import { FilterChip } from '@/components/filter-chip';
 import { ListRow } from '@/components/list-row';
@@ -45,31 +37,15 @@ import {
   REMINDER_LEAD_OPTIONS,
   type ContestReminder,
 } from '@/platforms/contests/reminders';
-import type { ContestItem, ContestPhase, ContestSnapshot } from '@/platforms/contests/types';
+import type { ContestItem, ContestPhase } from '@/platforms/contests/types';
 import { useContestsStore } from '@/store/contests';
 import { useRemindersStore } from '@/store/reminders';
-import type { PlatformId } from '@/types';
-
-const PLATFORM_FILTERS: readonly { key: PlatformId | 'all'; label: string }[] = [
-  { key: 'all', label: 'All' },
-  { key: 'codeforces', label: 'Codeforces' },
-  { key: 'leetcode', label: 'LeetCode' },
-  { key: 'codechef', label: 'CodeChef' },
-];
 
 const PHASE_FILTERS: readonly { key: ContestPhase; label: string }[] = [
   { key: 'upcoming', label: 'Upcoming' },
   { key: 'ongoing', label: 'Ongoing' },
   { key: 'past', label: 'Past' },
 ];
-
-const PLATFORM_LABEL: Record<PlatformId, string> = {
-  codeforces: 'Codeforces',
-  leetcode: 'LeetCode',
-  codechef: 'CodeChef',
-};
-
-const PLATFORMS: readonly PlatformId[] = ['codeforces', 'leetcode', 'codechef'];
 
 function formatLocalStart(utcIso: string): string {
   const date = new Date(utcIso);
@@ -99,7 +75,7 @@ export default function ContestsScreen() {
   const db = useSQLiteContext();
   const theme = useTheme();
 
-  const platforms = useContestsStore((state) => state.platforms);
+  const slice = useContestsStore((state) => state.platforms.leetcode);
   const hydrated = useContestsStore((state) => state.hydrated);
   const hydrate = useContestsStore((state) => state.hydrate);
   const refreshAll = useContestsStore((state) => state.refreshAll);
@@ -115,7 +91,6 @@ export default function ContestsScreen() {
   const cancelReminder = useRemindersStore((state) => state.cancelReminder);
   const reconcileWithContests = useRemindersStore((state) => state.reconcileWithContests);
 
-  const [platformFilter, setPlatformFilter] = useState<PlatformId | 'all'>('all');
   const [phaseFilter, setPhaseFilter] = useState<ContestPhase>('upcoming');
   const [showSettings, setShowSettings] = useState(false);
   // Single shared 1-second clock drives all visible countdowns & phase transitions.
@@ -136,85 +111,88 @@ export default function ContestsScreen() {
     }
   }, [db, hydrated, hydrate, remindersHydrated, hydrateReminders]);
 
-  // Refresh any platform whose cache is missing or older than TTL (once after hydration).
+  // Refresh LeetCode contests if cache is missing or expired (once after hydration).
   useEffect(() => {
     if (!hydrated) return;
-    for (const platform of PLATFORMS) {
-      const slice = platforms[platform];
-      const expired = !slice.snapshot || isContestCacheExpired(slice.snapshot.fetchedAt);
-      if (expired && !slice.loading && !slice.error) {
-        void refreshPlatform(db, platform);
-      }
+    const expired = !slice.snapshot || isContestCacheExpired(slice.snapshot.fetchedAt);
+    if (expired && !slice.loading && !slice.error) {
+      void refreshPlatform(db, 'leetcode');
     }
-    // Intentionally keyed only on `hydrated` so failed platforms don't loop.
+    // Intentionally keyed only on `hydrated` so failures don't retry-loop.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [hydrated]);
 
-  // Reconcile scheduled reminders whenever fresh (non-cached) snapshots arrive.
+  // Reconcile scheduled reminders only on an authoritative `ok` fetch result
+  // (including an authoritative empty contest list). Cached/failed/timed-out/
+  // malformed responses never cancel existing reminders.
   useEffect(() => {
     if (!remindersHydrated) return;
-    const fresh: Partial<Record<PlatformId, ContestSnapshot>> = {};
-    for (const platform of PLATFORMS) {
-      const slice = platforms[platform];
-      if (slice.snapshot && !slice.fromCache && !slice.error) {
-        fresh[platform] = slice.snapshot;
-      }
+    if (slice.lastFetchStatus === 'ok' && slice.snapshot && !slice.fromCache && !slice.error) {
+      void reconcileWithContests(
+        db,
+        { leetcode: slice.snapshot },
+        { leetcode: slice.lastFetchStatus },
+      );
     }
-    if (Object.keys(fresh).length > 0) {
-      void reconcileWithContests(db, fresh);
-    }
-  }, [db, platforms, remindersHydrated, reconcileWithContests]);
+  }, [
+    db,
+    slice.lastFetchStatus,
+    slice.snapshot,
+    slice.fromCache,
+    slice.error,
+    remindersHydrated,
+    reconcileWithContests,
+  ]);
 
-  const anyLoading = PLATFORMS.some((platform) => platforms[platform].loading);
   const scheduledCount = Object.keys(reminders).length;
 
   const visibleContests = useMemo(() => {
-    const targetPlatforms = platformFilter === 'all' ? PLATFORMS : [platformFilter];
-    const combined: ContestItem[] = [];
-    for (const platform of targetPlatforms) {
-      const snapshot = platforms[platform].snapshot;
-      if (snapshot) {
-        combined.push(...snapshot.contests);
-      }
-    }
-    const deduped = deduplicateContests(combined);
+    if (!slice.snapshot) return [];
+    const deduped = deduplicateContests(slice.snapshot.contests);
     const inPhase = deduped.filter(
       (item) => classifyContestPhase(item.startAtUtc, item.endAtUtc, nowMs) === phaseFilter,
     );
     return sortContestsForPhase(inPhase, phaseFilter);
-  }, [platforms, platformFilter, phaseFilter, nowMs]);
+  }, [slice.snapshot, phaseFilter, nowMs]);
 
-  const selectedErrors = useMemo(() => {
-    const targetPlatforms = platformFilter === 'all' ? PLATFORMS : [platformFilter];
-    return targetPlatforms
-      .map((platform) => ({ platform, error: platforms[platform].error }))
-      .filter((entry): entry is { platform: PlatformId; error: string } => Boolean(entry.error));
-  }, [platforms, platformFilter]);
+  const freshnessLabel = slice.loading
+    ? 'Syncing…'
+    : slice.error
+      ? 'Error'
+      : !slice.snapshot
+        ? 'Unavailable'
+        : slice.fromCache
+          ? 'Cached'
+          : 'Fresh';
 
-  const hasAnySnapshot = (platformFilter === 'all' ? PLATFORMS : [platformFilter]).some(
-    (platform) => platforms[platform].snapshot !== null,
-  );
+  const freshnessColor = slice.error
+    ? theme.danger
+    : slice.fromCache
+      ? theme.warning
+      : slice.snapshot
+        ? theme.success
+        : theme.textMuted;
 
   return (
     <ScreenContainer
       title="Contests"
-      subtitle="Schedules shown in your local timezone"
+      subtitle="LeetCode schedule in your local timezone"
       tabBarSpace
       trailing={
         <Pressable
           onPress={() => void refreshAll(db)}
-          disabled={anyLoading}
-          accessibilityLabel="Refresh all contests"
+          disabled={slice.loading}
+          accessibilityLabel="Refresh LeetCode contests"
           accessibilityRole="button"
-          accessibilityState={{ disabled: anyLoading, busy: anyLoading }}
+          accessibilityState={{ disabled: slice.loading, busy: slice.loading }}
           style={({ pressed }) => [
             styles.refreshBtn,
             { backgroundColor: theme.backgroundElement, borderColor: theme.border },
-            anyLoading && styles.disabled,
+            slice.loading && styles.disabled,
             pressed && styles.pressed,
           ]}
         >
-          {anyLoading ? (
+          {slice.loading ? (
             <ActivityIndicator size="small" color={theme.accent} />
           ) : (
             <RefreshCw size={15} color={theme.text} strokeWidth={2.25} />
@@ -223,49 +201,18 @@ export default function ContestsScreen() {
         </Pressable>
       }
     >
-      {/* Source freshness strip */}
+      {/* Source freshness */}
       <Card>
         <View style={styles.statusRow}>
-          {PLATFORMS.map((platform, index) => {
-            const slice = platforms[platform];
-            const label = slice.loading
-              ? 'Syncing…'
-              : slice.error
-                ? 'Error'
-                : !slice.snapshot
-                  ? 'Unavailable'
-                  : slice.fromCache
-                    ? 'Cached'
-                    : 'Fresh';
-            const color = slice.error
-              ? theme.danger
-              : slice.fromCache
-                ? theme.warning
-                : slice.snapshot
-                  ? theme.success
-                  : theme.textMuted;
-            return (
-              <View
-                key={platform}
-                style={[
-                  styles.statusCol,
-                  index > 0 && {
-                    borderLeftWidth: Hairline,
-                    borderLeftColor: theme.divider,
-                    paddingLeft: Spacing.two,
-                  },
-                ]}
-              >
-                <PlatformBadge platform={platform} size="sm" />
-                <ThemedText variant="smallBold" style={{ color }} numberOfLines={1}>
-                  {label}
-                </ThemedText>
-                <ThemedText variant="small" themeColor="textMuted" numberOfLines={1}>
-                  {formatUpdated(slice.snapshot?.fetchedAt)}
-                </ThemedText>
-              </View>
-            );
-          })}
+          <View style={styles.statusLeft}>
+            <PlatformBadge platform="leetcode" size="md" />
+            <ThemedText variant="small" themeColor="textMuted">
+              {formatUpdated(slice.snapshot?.fetchedAt)}
+            </ThemedText>
+          </View>
+          <ThemedText variant="smallBold" style={{ color: freshnessColor }}>
+            {freshnessLabel}
+          </ThemedText>
         </View>
       </Card>
 
@@ -337,27 +284,6 @@ export default function ContestsScreen() {
                 ))}
               </View>
             </View>
-
-            <View style={styles.filterGroup}>
-              <ThemedText variant="label" themeColor="textMuted">
-                Platforms
-              </ThemedText>
-              <View style={styles.chipRow}>
-                {PLATFORMS.map((platform) => (
-                  <FilterChip
-                    key={platform}
-                    label={PLATFORM_LABEL[platform]}
-                    dot={theme[platform]}
-                    selected={reminderSettings.platforms[platform]}
-                    onPress={() =>
-                      void updateReminderSettings(db, {
-                        platforms: { [platform]: !reminderSettings.platforms[platform] },
-                      })
-                    }
-                  />
-                ))}
-              </View>
-            </View>
           </View>
         ) : null}
 
@@ -370,48 +296,30 @@ export default function ContestsScreen() {
         ) : null}
       </Card>
 
-      {/* Platform + phase filters */}
-      <View style={styles.filterGroup}>
-        <ScrollView
-          horizontal
-          showsHorizontalScrollIndicator={false}
-          style={styles.filterScroll}
-          contentContainerStyle={styles.scrollChipRow}
-        >
-          {PLATFORM_FILTERS.map((option) => (
-            <FilterChip
-              key={option.key}
-              label={option.label}
-              selected={platformFilter === option.key}
-              onPress={() => setPlatformFilter(option.key)}
-              dot={option.key === 'all' ? undefined : theme[option.key]}
-            />
-          ))}
-        </ScrollView>
-        <View style={styles.chipRow}>
-          {PHASE_FILTERS.map((option) => (
-            <FilterChip
-              key={option.key}
-              label={option.label}
-              selected={phaseFilter === option.key}
-              onPress={() => setPhaseFilter(option.key)}
-            />
-          ))}
-        </View>
+      {/* Phase filter */}
+      <View style={styles.chipRow}>
+        {PHASE_FILTERS.map((option) => (
+          <FilterChip
+            key={option.key}
+            label={option.label}
+            selected={phaseFilter === option.key}
+            onPress={() => setPhaseFilter(option.key)}
+          />
+        ))}
       </View>
 
-      {/* Visible source errors (never swallowed) */}
-      {selectedErrors.map((entry) => (
-        <Notice key={entry.platform} tone="error">
+      {/* Visible source error (never swallowed) */}
+      {slice.error ? (
+        <Notice tone="error">
           <ThemedText variant="small" themeColor="danger">
-            {entry.platform}: {entry.error}
+            {slice.error}
           </ThemedText>
         </Notice>
-      ))}
+      ) : null}
 
       {/* Contest list / loading / empty states */}
-      {!hasAnySnapshot && anyLoading ? (
-        <LoadingState label="Loading contest schedules…" />
+      {!slice.snapshot && slice.loading ? (
+        <LoadingState label="Loading LeetCode contests…" />
       ) : visibleContests.length > 0 ? (
         <View style={styles.section}>
           <SectionHeader
@@ -431,7 +339,6 @@ export default function ContestsScreen() {
               const canRemind =
                 phaseFilter === 'upcoming' &&
                 reminderSettings.enabled &&
-                reminderSettings.platforms[contest.platform] &&
                 computeReminderTimeUtc(
                   contest.startAtUtc,
                   reminderSettings.defaultLeadMinutes,
@@ -459,11 +366,11 @@ export default function ContestsScreen() {
             })}
           </Card>
         </View>
-      ) : selectedErrors.length > 0 && !hasAnySnapshot ? (
+      ) : slice.error && !slice.snapshot ? (
         <EmptyState
           icon={CalendarDays}
           title="Contest source unavailable"
-          description="Could not load schedules from the selected source(s). Try refreshing again later."
+          description="Could not load schedules from LeetCode. Try refreshing again later."
           actionLabel="Retry"
           onAction={() => void refreshAll(db)}
         />
@@ -472,9 +379,9 @@ export default function ContestsScreen() {
           icon={CalendarDays}
           title={`No ${phaseFilter} contests`}
           description={
-            selectedErrors.length > 0
-              ? 'One or more sources failed to refresh, so this list may be incomplete.'
-              : `No ${phaseFilter} contests match the current filter.`
+            slice.error
+              ? 'The latest refresh failed, so this list may be incomplete.'
+              : `No ${phaseFilter} LeetCode contests right now.`
           }
           actionLabel="Refresh"
           onAction={() => void refreshAll(db)}
@@ -482,9 +389,8 @@ export default function ContestsScreen() {
       )}
 
       <ThemedText variant="small" themeColor="textMuted">
-        Codeforces uses its official contest.list API. LeetCode and CodeChef contest feeds use
-        undocumented public JSON endpoints; availability may vary. Reminders are local device
-        notifications only.
+        LeetCode contest schedules use an undocumented public GraphQL endpoint; availability may
+        vary. Reminders are local device notifications only.
       </ThemedText>
     </ScreenContainer>
   );
@@ -548,12 +454,9 @@ function ContestRow({
       }
       meta={
         <>
-          <PlatformBadge platform={contest.platform} size="sm" />
+          <PlatformBadge platform="leetcode" size="sm" />
           <ThemedText variant="small" themeColor="textMuted">
             {formatLocalStart(contest.startAtUtc)} · {formatDuration(contest.durationSeconds)}
-          </ThemedText>
-          <ThemedText variant="small" themeColor="textMuted">
-            {contest.source === 'official_api' ? 'Official API' : 'Public JSON (unofficial)'}
           </ThemedText>
         </>
       }
@@ -638,13 +541,12 @@ const styles = StyleSheet.create({
   },
   statusRow: {
     flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
     gap: Spacing.two,
   },
-  statusCol: {
-    flex: 1,
-    minWidth: 0,
-    gap: 3,
-    alignItems: 'flex-start',
+  statusLeft: {
+    gap: 2,
   },
   reminderCard: {
     gap: Spacing.stack,
@@ -683,18 +585,10 @@ const styles = StyleSheet.create({
   filterGroup: {
     gap: Spacing.stack,
   },
-  filterScroll: {
-    marginHorizontal: -Spacing.gutter,
-  },
   chipRow: {
     flexDirection: 'row',
     flexWrap: 'wrap',
     gap: 6,
-  },
-  scrollChipRow: {
-    flexDirection: 'row',
-    gap: 6,
-    paddingHorizontal: Spacing.gutter,
   },
   section: {
     gap: Spacing.stack,

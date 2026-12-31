@@ -4,9 +4,9 @@ import { ArrowUpRight, ChevronRight, ExternalLink, Trophy } from 'lucide-react-n
 import { useMemo, useState } from 'react';
 import { Linking, Pressable, StyleSheet, View } from 'react-native';
 
-import { CodeChefCard } from '@/components/codechef-card';
-import { CodeforcesCard } from '@/components/codeforces-card';
+import { computeLeetCodeProgress } from '@/analytics/engine';
 import { LeetCodeCard } from '@/components/leetcode-card';
+import { ListRow } from '@/components/list-row';
 import { Metric, MetricRow } from '@/components/metric';
 import { PlatformBadge } from '@/components/platform-badge';
 import { ProgressBar } from '@/components/progress-bar';
@@ -15,29 +15,24 @@ import { ScreenContainer } from '@/components/screen-container';
 import { SectionHeader } from '@/components/section-header';
 import { Card } from '@/components/surface';
 import { ThemedText } from '@/components/themed-text';
-import { ListRow } from '@/components/list-row';
 import { Radius, Spacing, withAlpha } from '@/constants/theme';
 import { HOME_SUMMARY_FIXTURE } from '@/fixtures/home';
 import { useTheme } from '@/hooks/use-theme';
-import { computeSkillAnalytics } from '@/analytics/engine';
 import { classifyContestPhase } from '@/platforms/contests/normalize';
+import { buildLeetCodeHomeSummary, type DataFreshness } from '@/platforms/summary';
 import { buildDailyRecommendations } from '@/recommendations/engine';
-import { buildUnifiedDashboard, type PlatformFreshness } from '@/platforms/summary';
-import { useCodeChefStore } from '@/store/codechef';
-import { useCodeforcesStore } from '@/store/codeforces';
 import { useContestsStore } from '@/store/contests';
 import { useDataStore } from '@/store/data';
 import { useLeetCodeStore } from '@/store/leetcode';
 import { useSettingsStore } from '@/store/settings';
 import type { HomeSummary, MissionTask } from '@/types';
 
-const FRESHNESS_LABEL: Record<PlatformFreshness, string> = {
-  not_linked: 'Unlinked',
-  empty: 'Pending',
+const FRESHNESS_LABEL: Record<DataFreshness, string> = {
+  not_linked: 'Not linked',
+  empty: 'Pending sync',
   fresh: 'Fresh',
   cached: 'Cached',
   error: 'Error',
-  manual: 'Manual',
 };
 
 function formatDate(date: Date): string {
@@ -88,50 +83,28 @@ export default function HomeScreen() {
   const accounts = useDataStore((state) => state.accounts);
   const dailyGoal = useSettingsStore((state) => state.settings.dailyGoal);
 
-  const cfSnapshot = useCodeforcesStore((state) => state.snapshot);
-  const cfFromCache = useCodeforcesStore((state) => state.fromCache);
-  const cfError = useCodeforcesStore((state) => state.error);
-
   const lcSnapshot = useLeetCodeStore((state) => state.snapshot);
   const lcFromCache = useLeetCodeStore((state) => state.fromCache);
   const lcError = useLeetCodeStore((state) => state.error);
 
-  const ccSnapshot = useCodeChefStore((state) => state.snapshot);
-  const ccError = useCodeChefStore((state) => state.error);
-
-  const contestPlatforms = useContestsStore((state) => state.platforms);
+  const lcContestSlice = useContestsStore((state) => state.platforms.leetcode);
 
   const summary = useMemo(
     () =>
-      buildUnifiedDashboard({
+      buildLeetCodeHomeSummary({
         accounts,
-        codeforces: { snapshot: cfSnapshot, fromCache: cfFromCache, error: cfError },
         leetcode: { snapshot: lcSnapshot, fromCache: lcFromCache, error: lcError },
-        codechef: { snapshot: ccSnapshot, error: ccError },
       }),
-    [
-      accounts,
-      cfSnapshot,
-      cfFromCache,
-      cfError,
-      lcSnapshot,
-      lcFromCache,
-      lcError,
-      ccSnapshot,
-      ccError,
-    ],
+    [accounts, lcSnapshot, lcFromCache, lcError],
   );
 
   const upcomingContests = useMemo(() => {
-    const items = [];
-    for (const platform of ['codeforces', 'leetcode', 'codechef'] as const) {
-      const snap = contestPlatforms[platform].snapshot;
-      if (snap) items.push(...snap.contests);
-    }
-    return items.filter(
+    const snap = lcContestSlice.snapshot;
+    if (!snap) return [];
+    return snap.contests.filter(
       (item) => classifyContestPhase(item.startAtUtc, item.endAtUtc, nowMs) === 'upcoming',
     );
-  }, [contestPlatforms, nowMs]);
+  }, [lcContestSlice.snapshot, nowMs]);
 
   const nextContest = useMemo(
     () =>
@@ -144,26 +117,18 @@ export default function HomeScreen() {
   const daily = useMemo(
     () =>
       buildDailyRecommendations({
-        codeforces: cfSnapshot,
         leetcode: lcSnapshot,
-        codechef: ccSnapshot,
         upcomingContests,
         dailyGoal,
         dismissedIds: [],
         nowMs,
       }),
-    [cfSnapshot, lcSnapshot, ccSnapshot, upcomingContests, dailyGoal, nowMs],
+    [lcSnapshot, upcomingContests, dailyGoal, nowMs],
   );
 
-  const activity = useMemo(
-    () =>
-      computeSkillAnalytics({
-        codeforces: cfSnapshot,
-        leetcode: lcSnapshot,
-        codechef: ccSnapshot,
-        nowMs,
-      }).activity,
-    [cfSnapshot, lcSnapshot, ccSnapshot, nowMs],
+  const progress = useMemo(
+    () => computeLeetCodeProgress({ leetcode: lcSnapshot, nowMs }),
+    [lcSnapshot, nowMs],
   );
 
   const missionQuery = useQuery({
@@ -178,16 +143,24 @@ export default function HomeScreen() {
   const solvedToday = daily.solvedTodayCount;
   const goalProgress = solvedToday !== null ? solvedToday / Math.max(dailyGoal, 1) : 0;
 
+  const activity = progress.activity;
   const streakValue = activity.hasSubmissionData ? `${activity.currentStreakDays ?? 0}d` : '—';
   const streakHint = activity.hasSubmissionData
     ? `Best ${activity.longestStreakDays ?? 0}d`
     : 'Sync to track';
   const weekValue = activity.hasSubmissionData ? `${activity.weeklyUniqueSolved ?? 0}` : '—';
   const weekHint = activity.hasSubmissionData ? 'unique solved' : 'No feed yet';
+  const ratingValue = summary.contestRating !== null ? String(summary.contestRating) : '—';
+  const ratingHint =
+    summary.contestGlobalRanking !== null
+      ? `#${summary.contestGlobalRanking.toLocaleString()}`
+      : summary.linked
+        ? 'Unrated'
+        : 'Not linked';
 
   const nextRecommendation = daily.recommendations[0] ?? null;
-  const lcRow = summary.platforms.find((row) => row.platform === 'leetcode');
-  const showLeetCodeBreakdown = lcRow?.linked && lcSnapshot !== null && lcSnapshot.solved.total > 0;
+  const showDifficultySplit =
+    summary.linked && summary.solvedTotal !== null && summary.solvedTotal > 0;
 
   return (
     <ScreenContainer
@@ -203,9 +176,13 @@ export default function HomeScreen() {
           <Pressable
             onPress={() => router.push('/accounts')}
             accessibilityRole="button"
-            accessibilityLabel={`${summary.linkedCount} of ${summary.totalPlatforms} platforms linked. Manage accounts.`}
+            accessibilityLabel={
+              summary.linked
+                ? `LeetCode linked as @${summary.username}. Manage account.`
+                : 'Link LeetCode account.'
+            }
             style={({ pressed }) => [
-              styles.linkedChip,
+              styles.statusChip,
               {
                 backgroundColor: theme.backgroundElement,
                 borderColor: theme.border,
@@ -213,10 +190,15 @@ export default function HomeScreen() {
               pressed && styles.pressed,
             ]}
           >
+            <View
+              style={[
+                styles.statusDot,
+                { backgroundColor: summary.linked ? theme.leetcode : theme.textMuted },
+              ]}
+            />
             <ThemedText variant="smallBold" themeColor="textSecondary">
-              {summary.linkedCount}/{summary.totalPlatforms}
+              {summary.linked ? FRESHNESS_LABEL[summary.freshness] : 'Link LeetCode'}
             </ThemedText>
-            <ThemedText variant="smallBold">linked</ThemedText>
           </Pressable>
         </View>
       }
@@ -241,8 +223,8 @@ export default function HomeScreen() {
             <ProgressBar value={solvedToday ?? 0} max={Math.max(dailyGoal, 1)} />
             <ThemedText variant="small" themeColor="textSecondary">
               {solvedToday !== null
-                ? 'Accepted today across your synced Codeforces and LeetCode feeds.'
-                : 'Link and sync Codeforces or LeetCode to track daily progress.'}
+                ? 'From your latest synced LeetCode accepted submissions.'
+                : 'Link and sync LeetCode to track daily progress.'}
             </ThemedText>
           </View>
         </View>
@@ -256,11 +238,7 @@ export default function HomeScreen() {
               tone={activity.currentStreakDays ? theme.text : undefined}
             />
             <Metric label="This week" value={weekValue} hint={weekHint} />
-            <Metric
-              label="Platforms"
-              value={`${summary.linkedCount}/${summary.totalPlatforms}`}
-              hint="linked"
-            />
+            <Metric label="Rating" value={ratingValue} hint={ratingHint} />
           </MetricRow>
         </View>
       </Card>
@@ -268,91 +246,47 @@ export default function HomeScreen() {
       {/* ── Next action ──────────────────────────────────────────────── */}
       <NextAction recommendation={nextRecommendation} hasData={daily.hasEnoughData} />
 
-      {/* ── Platforms ────────────────────────────────────────────────── */}
-      <View style={styles.section}>
-        <SectionHeader
-          title="Platforms"
-          subtitle="Ratings and solved counts stay separate per judge"
-        />
-        <Card padded={false}>
-          {summary.platforms.map((row, index) => (
-            <ListRow
-              key={row.platform}
-              divider={index > 0}
-              onPress={() => router.push('/accounts')}
-              title={
-                <View style={styles.rowTitle}>
-                  <PlatformBadge platform={row.platform} size="md" />
-                  {row.handle ? (
-                    <ThemedText variant="code" themeColor="textMuted" numberOfLines={1}>
-                      @{row.handle}
-                    </ThemedText>
-                  ) : null}
-                </View>
-              }
-              subtitle={
-                <ThemedText variant="small" themeColor="textSecondary" numberOfLines={1}>
-                  {FRESHNESS_LABEL[row.freshness]}
-                  {row.lastUpdatedAt ? ` · ${formatShortTime(row.lastUpdatedAt)}` : ''}
-                  {row.error ? ` · ${row.error}` : ''}
-                </ThemedText>
-              }
-              trailing={
-                <View style={styles.rowTrailing}>
-                  <ThemedText variant="subtitle" numberOfLines={1}>
-                    {row.rating !== null
-                      ? String(row.rating)
-                      : row.solved !== null
-                        ? String(row.solved)
-                        : '—'}
-                  </ThemedText>
-                  <ThemedText variant="small" themeColor="textMuted" numberOfLines={1}>
-                    {row.rating !== null
-                      ? `${row.solved ?? '—'} solved`
-                      : row.solved !== null
-                        ? 'solved'
-                        : 'not synced'}
-                  </ThemedText>
-                </View>
-              }
-            />
-          ))}
-        </Card>
-      </View>
-
-      {/* ── LeetCode difficulty split ────────────────────────────────── */}
-      {showLeetCodeBreakdown && lcSnapshot ? (
+      {/* ── Difficulty split ─────────────────────────────────────────── */}
+      {showDifficultySplit && summary.solvedTotal !== null ? (
         <View style={styles.section}>
           <SectionHeader
-            title="LeetCode split"
+            title="Solved breakdown"
             trailing={
-              <ThemedText variant="smallBold" themeColor="textMuted">
-                {lcSnapshot.solved.total} solved
-              </ThemedText>
+              <Pressable
+                onPress={() => router.push('/progress')}
+                accessibilityRole="link"
+                style={({ pressed }) => pressed && styles.pressed}
+              >
+                <ThemedText variant="smallBold" themeColor="textSecondary">
+                  Progress
+                </ThemedText>
+              </Pressable>
             }
           />
           <Card>
-            <ProgressBar
-              value={lcSnapshot.solved.easy}
-              max={Math.max(lcSnapshot.solved.total, 1)}
-              color={theme.easy}
-              label="Easy"
-              trailingLabel={String(lcSnapshot.solved.easy)}
-            />
-            <ProgressBar
-              value={lcSnapshot.solved.medium}
-              max={Math.max(lcSnapshot.solved.total, 1)}
-              color={theme.medium}
-              label="Medium"
-              trailingLabel={String(lcSnapshot.solved.medium)}
-            />
-            <ProgressBar
-              value={lcSnapshot.solved.hard}
-              max={Math.max(lcSnapshot.solved.total, 1)}
-              color={theme.hard}
-              label="Hard"
-              trailingLabel={String(lcSnapshot.solved.hard)}
-            />
+            <View style={styles.barStack}>
+              <ProgressBar
+                value={summary.solvedEasy ?? 0}
+                max={Math.max(summary.solvedTotal, 1)}
+                color={theme.easy}
+                label="Easy"
+                trailingLabel={String(summary.solvedEasy ?? 0)}
+              />
+              <ProgressBar
+                value={summary.solvedMedium ?? 0}
+                max={Math.max(summary.solvedTotal, 1)}
+                color={theme.medium}
+                label="Medium"
+                trailingLabel={String(summary.solvedMedium ?? 0)}
+              />
+              <ProgressBar
+                value={summary.solvedHard ?? 0}
+                max={Math.max(summary.solvedTotal, 1)}
+                color={theme.hard}
+                label="Hard"
+                trailingLabel={String(summary.solvedHard ?? 0)}
+              />
+            </View>
           </Card>
         </View>
       ) : null}
@@ -361,7 +295,7 @@ export default function HomeScreen() {
       <View style={styles.section}>
         <SectionHeader
           title="Recent accepted"
-          subtitle="Latest solves across your synced feeds"
+          subtitle="Latest solves from your LeetCode feed"
           trailing={
             <Pressable
               onPress={() => router.push('/practice')}
@@ -377,7 +311,9 @@ export default function HomeScreen() {
         {summary.recentActivity.length === 0 ? (
           <Card>
             <ThemedText variant="small" themeColor="textSecondary">
-              Nothing accepted yet today. Solve a problem and it will appear here.
+              {summary.linked
+                ? 'No recent accepted submissions in your latest sync.'
+                : 'Link your LeetCode username to see recent accepted submissions here.'}
             </ThemedText>
           </Card>
         ) : (
@@ -395,7 +331,7 @@ export default function HomeScreen() {
                 }
                 subtitle={
                   <View style={styles.rowTitle}>
-                    <PlatformBadge platform={item.platform} size="sm" />
+                    <PlatformBadge platform="leetcode" size="sm" />
                     <ThemedText variant="small" themeColor="textMuted">
                       {formatShortTime(item.submittedAt)}
                     </ThemedText>
@@ -440,7 +376,7 @@ export default function HomeScreen() {
               }
               subtitle={
                 <View style={styles.rowTitle}>
-                  <PlatformBadge platform={nextContest.platform} size="sm" />
+                  <PlatformBadge platform="leetcode" size="sm" />
                   <ThemedText variant="small" themeColor="textMuted">
                     {formatLocalStartShort(nextContest.startAtUtc)}
                   </ThemedText>
@@ -455,14 +391,10 @@ export default function HomeScreen() {
       {/* ── Daily checklist (sample) ─────────────────────────────────── */}
       {missionQuery.data ? <SampleMissionSection summary={missionQuery.data} /> : null}
 
-      {/* ── Sync surfaces ────────────────────────────────────────────── */}
+      {/* ── LeetCode sync card ───────────────────────────────────────── */}
       <View style={styles.section}>
-        <SectionHeader title="Sync" subtitle="Fetch ratings and solved problems on demand" />
-        <View style={styles.stack}>
-          <CodeforcesCard compact />
-          <LeetCodeCard compact />
-          <CodeChefCard compact />
-        </View>
+        <SectionHeader title="Account sync" subtitle="Fetch latest public LeetCode statistics" />
+        <LeetCodeCard compact />
       </View>
     </ScreenContainer>
   );
@@ -484,12 +416,12 @@ function NextAction({
           Up next
         </ThemedText>
         <ThemedText variant="subtitle" themeColor="inverse">
-          {hasData ? 'You are all caught up' : 'Link a platform to get started'}
+          {hasData ? 'You are all caught up' : 'Link LeetCode to get started'}
         </ThemedText>
         <ThemedText variant="small" themeColor="inverseSecondary">
           {hasData
-            ? 'Recommendations return once new submissions land in your feeds.'
-            : 'Recommendations are derived from your own solve history — never invented.'}
+            ? 'New recommendations appear once fresh accepted submissions sync.'
+            : 'Recommendations are derived deterministically from your own LeetCode history.'}
         </ThemedText>
         <Pressable
           onPress={() => router.push('/practice')}
@@ -513,17 +445,17 @@ function NextAction({
         <ThemedText variant="eyebrow" themeColor="inverseMuted">
           Recommended next
         </ThemedText>
-        {isEvidence ? (
-          <ThemedText variant="smallBold" themeColor="inverseMuted">
-            Evidence
-          </ThemedText>
-        ) : null}
+        <ThemedText variant="smallBold" themeColor="inverseMuted">
+          {isEvidence ? 'Evidence' : 'Guidance'}
+        </ThemedText>
       </View>
 
       <Pressable
         disabled={!recommendation.problemUrl}
         onPress={() => {
-          if (recommendation.problemUrl) void Linking.openURL(recommendation.problemUrl);
+          if (recommendation.problemUrl) {
+            void Linking.openURL(recommendation.problemUrl);
+          }
         }}
         accessibilityRole={recommendation.problemUrl ? 'link' : 'text'}
         style={({ pressed }) => [
@@ -541,26 +473,28 @@ function NextAction({
 
       <View style={styles.nextFooter}>
         <View style={styles.rowTitle}>
-          {recommendation.platform ? (
-            <PlatformBadge platform={recommendation.platform} size="sm" onDark />
-          ) : null}
           {recommendation.difficultyLabel ? (
             <ThemedText variant="smallBold" themeColor="inverseSecondary">
               {recommendation.difficultyLabel}
             </ThemedText>
           ) : null}
-          {recommendation.tags.length > 0 ? (
-            <ThemedText variant="small" themeColor="inverseMuted" numberOfLines={1}>
-              {recommendation.tags.slice(0, 2).join(' · ')}
-            </ThemedText>
-          ) : null}
         </View>
-        <View style={styles.openRow}>
+        <Pressable
+          onPress={() => {
+            if (recommendation.problemUrl) {
+              void Linking.openURL(recommendation.problemUrl);
+            } else {
+              router.push('/practice');
+            }
+          }}
+          accessibilityRole="button"
+          style={({ pressed }) => [styles.openRow, pressed && styles.pressed]}
+        >
           <ThemedText variant="smallBold" themeColor="inverse">
-            {recommendation.problemUrl ? 'Open' : 'Details'}
+            {recommendation.problemUrl ? 'Open' : 'Practice'}
           </ThemedText>
           <ArrowUpRight size={15} color={theme.inverse} strokeWidth={2} />
-        </View>
+        </Pressable>
       </View>
     </Card>
   );
@@ -579,7 +513,7 @@ function SampleMissionSection({ summary }: { summary: HomeSummary }) {
     <View style={styles.section}>
       <SectionHeader
         title="Daily checklist"
-        subtitle="Sample routine until live tracking lands"
+        subtitle="Sample routine"
         trailing={
           <ThemedText variant="smallBold" themeColor="textMuted">
             {doneCount}/{summary.mission.length}
@@ -658,21 +592,26 @@ const styles = StyleSheet.create({
   uppercase: {
     textTransform: 'uppercase',
   },
-  linkedChip: {
+  statusChip: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 5,
+    gap: 6,
     borderWidth: StyleSheet.hairlineWidth,
     borderRadius: Radius.pill,
     paddingVertical: 7,
     paddingHorizontal: 12,
     marginTop: 2,
   },
+  statusDot: {
+    width: 6,
+    height: 6,
+    borderRadius: 3,
+  },
   section: {
     gap: Spacing.stack,
   },
-  stack: {
-    gap: Spacing.two,
+  barStack: {
+    gap: Spacing.stack,
   },
   todayRow: {
     flexDirection: 'row',
@@ -694,11 +633,6 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     gap: Spacing.two,
     flexShrink: 1,
-  },
-  rowTrailing: {
-    alignItems: 'flex-end',
-    gap: 1,
-    minWidth: 64,
   },
   nextCard: {
     gap: Spacing.two,

@@ -2,30 +2,23 @@ import { StyleSheet, View } from 'react-native';
 
 import { ThemedText } from './themed-text';
 
-import { Colors, Spacing } from '@/constants/theme';
+import { Spacing } from '@/constants/theme';
 import { useTheme } from '@/hooks/use-theme';
 import type { PlatformId } from '@/types';
 
 const LABELS: Record<PlatformId, string> = {
   leetcode: 'LeetCode',
-  codeforces: 'Codeforces',
-  codechef: 'CodeChef',
 };
 
 type PlatformBadgeProps = {
-  platform: PlatformId;
+  platform?: PlatformId;
   size?: 'sm' | 'md';
-  /** Renders on the inverted dark surface with lightened type. */
-  onDark?: boolean;
 };
 
-/**
- * Quiet developer-grade platform indicator: 6px colored dot + neutral label.
- * Avoids heavy bordered pill soup so cards and list rows stay calm and scannable.
- */
-export function PlatformBadge({ platform, size = 'md', onDark = false }: PlatformBadgeProps) {
+/** Quiet LeetCode indicator: 6px identity dot + label. */
+export function PlatformBadge({ platform = 'leetcode', size = 'md' }: PlatformBadgeProps) {
   const theme = useTheme();
-  const color = onDark ? Colors.dark[platform] : theme[platform];
+  const color = theme[platform];
 
   return (
     <View style={styles.badge}>
@@ -38,7 +31,6 @@ export function PlatformBadge({ platform, size = 'md', onDark = false }: Platfor
       />
       <ThemedText
         variant={size === 'sm' ? 'smallBold' : 'heading'}
-        themeColor={onDark ? 'inverseSecondary' : size === 'sm' ? 'textSecondary' : 'text'}
         style={styles.label}
         numberOfLines={1}
       >

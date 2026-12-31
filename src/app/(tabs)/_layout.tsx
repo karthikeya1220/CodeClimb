@@ -1,11 +1,11 @@
 import { Tabs } from 'expo-router';
-import { Code2, House, RefreshCw, Trophy, User } from 'lucide-react-native';
+import { BarChart3, Code2, House, Trophy, User } from 'lucide-react-native';
 
 import { GlassTabBar } from '@/components/tab-bar';
 
 /**
- * Five-tab shell. The bar itself is a floating glass capsule
- * (`GlassTabBar`); this file only declares routes, icons and titles.
+ * Five-tab LeetCode-only shell rendered inside the floating Soft Modern Luxury
+ * glass capsule (`GlassTabBar`).
  */
 export default function TabsLayout() {
   return (
@@ -15,7 +15,7 @@ export default function TabsLayout() {
         options={{
           title: 'Home',
           tabBarIcon: ({ color, focused }) => (
-            <House size={22} color={color} strokeWidth={focused ? 2.1 : 1.6} />
+            <House size={21} color={color} strokeWidth={focused ? 2 : 1.55} />
           ),
         }}
       />
@@ -24,7 +24,7 @@ export default function TabsLayout() {
         options={{
           title: 'Practice',
           tabBarIcon: ({ color, focused }) => (
-            <Code2 size={22} color={color} strokeWidth={focused ? 2.1 : 1.6} />
+            <Code2 size={21} color={color} strokeWidth={focused ? 2 : 1.55} />
           ),
         }}
       />
@@ -33,16 +33,16 @@ export default function TabsLayout() {
         options={{
           title: 'Contests',
           tabBarIcon: ({ color, focused }) => (
-            <Trophy size={22} color={color} strokeWidth={focused ? 2.1 : 1.6} />
+            <Trophy size={21} color={color} strokeWidth={focused ? 2 : 1.55} />
           ),
         }}
       />
       <Tabs.Screen
-        name="upsolve"
+        name="progress"
         options={{
-          title: 'Upsolve',
+          title: 'Progress',
           tabBarIcon: ({ color, focused }) => (
-            <RefreshCw size={22} color={color} strokeWidth={focused ? 2.1 : 1.6} />
+            <BarChart3 size={21} color={color} strokeWidth={focused ? 2 : 1.55} />
           ),
         }}
       />
@@ -51,7 +51,7 @@ export default function TabsLayout() {
         options={{
           title: 'Profile',
           tabBarIcon: ({ color, focused }) => (
-            <User size={22} color={color} strokeWidth={focused ? 2.1 : 1.6} />
+            <User size={21} color={color} strokeWidth={focused ? 2 : 1.55} />
           ),
         }}
       />

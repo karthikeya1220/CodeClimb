@@ -4,20 +4,16 @@ import { useSQLiteContext } from 'expo-sqlite';
 import { BarChart3, ChevronRight, Minus, Plus } from 'lucide-react-native';
 import { Pressable, StyleSheet, Switch, View } from 'react-native';
 
-import { CodeChefCard } from '@/components/codechef-card';
-import { CodeforcesCard } from '@/components/codeforces-card';
+import { PrimaryButton } from '@/components/form-fields';
 import { LeetCodeCard } from '@/components/leetcode-card';
 import { ListRow } from '@/components/list-row';
 import { PlatformBadge } from '@/components/platform-badge';
-import { PrimaryButton } from '@/components/form-fields';
 import { ScreenContainer } from '@/components/screen-container';
 import { SectionHeader } from '@/components/section-header';
-import { StatCard } from '@/components/stat-card';
-import { Card } from '@/components/surface';
 import { ErrorState, LoadingState, Notice } from '@/components/states';
+import { Card } from '@/components/surface';
 import { ThemedText } from '@/components/themed-text';
 import { Hairline, Radius, Shadow, Spacing, withAlpha } from '@/constants/theme';
-import { PROFILE_FIXTURE } from '@/fixtures/profile';
 import { useTheme } from '@/hooks/use-theme';
 import { useAuthStore } from '@/store/auth';
 import { useDataStore } from '@/store/data';
@@ -25,9 +21,9 @@ import { useSettingsStore } from '@/store/settings';
 import type { AppSettings, ThemePreference, VerificationStatus } from '@/types';
 
 const THEME_OPTIONS: readonly { value: ThemePreference; label: string }[] = [
+  { value: 'light', label: 'Light' },
   { value: 'system', label: 'System' },
   { value: 'dark', label: 'Dark' },
-  { value: 'light', label: 'Light' },
 ];
 
 const APP_VERSION = Constants.expoConfig?.version ?? '1.0.0';
@@ -65,9 +61,11 @@ export default function ProfileScreen() {
   const dataError = useDataStore((state) => state.error);
   const loadData = useDataStore((state) => state.load);
 
+  const lcAccount = accounts.find((account) => account.platform === 'leetcode') ?? null;
+
   const persist = (patch: Partial<AppSettings>) => {
     void save(db, patch).catch(() => {
-      /* the failure is surfaced through the store's error state */
+      /* failure is surfaced through the store's error state */
     });
   };
 
@@ -132,43 +130,30 @@ export default function ProfileScreen() {
         </Notice>
       ) : null}
 
-      {/* ── Platform sync surfaces ────────────────────────────────────── */}
+      {/* ── LeetCode sync ─────────────────────────────────────────────── */}
       <View style={styles.section}>
         <SectionHeader
-          title="Codeforces (live)"
-          subtitle="Fetched from the official Codeforces API · ownership unverified"
-        />
-        <CodeforcesCard />
-      </View>
-
-      <View style={styles.section}>
-        <SectionHeader
-          title="LeetCode (live)"
+          title="LeetCode"
           subtitle="Public GraphQL (unofficial) · ownership unverified"
         />
         <LeetCodeCard />
       </View>
 
+      {/* ── Progress entry ────────────────────────────────────────────── */}
       <View style={styles.section}>
         <SectionHeader
-          title="CodeChef"
-          subtitle="Manual entry (no public unauthenticated JSON API) · ownership unverified"
+          title="Insights"
+          subtitle="Difficulty breakdown, streaks & daily snapshots"
         />
-        <CodeChefCard />
-      </View>
-
-      {/* ── Analytics entry ───────────────────────────────────────────── */}
-      <View style={styles.section}>
-        <SectionHeader title="Insights" subtitle="Estimates derived from your own synced history" />
         <Card padded={false}>
           <ListRow
-            onPress={() => router.push('/analytics')}
-            accessibilityLabel="View skill analytics"
+            onPress={() => router.push('/progress')}
+            accessibilityLabel="View LeetCode progress"
             leading={<BarChart3 size={18} color={theme.textSecondary} strokeWidth={1.75} />}
-            title={<ThemedText variant="heading">Skill analytics</ThemedText>}
+            title={<ThemedText variant="heading">Progress & history</ThemedText>}
             subtitle={
               <ThemedText variant="small" themeColor="textSecondary" numberOfLines={2}>
-                Topic strength, activity and difficulty progression
+                14-day activity, contest rating, and daily snapshots
               </ThemedText>
             }
             trailing={<ChevronRight size={16} color={theme.textMuted} strokeWidth={2} />}
@@ -176,40 +161,19 @@ export default function ProfileScreen() {
         </Card>
       </View>
 
-      {/* ── Overview (sample) ─────────────────────────────────────────── */}
+      {/* ── Linked account ────────────────────────────────────────────── */}
       <View style={styles.section}>
         <SectionHeader
-          title="Overview (sample data)"
-          subtitle="Placeholder until all judges sync"
-        />
-        <View style={styles.statRow}>
-          <StatCard
-            label="Total solved"
-            value={String(PROFILE_FIXTURE.totalSolved)}
-            hint="Sample data"
-          />
-          <StatCard
-            label="Best streak"
-            value={`${PROFILE_FIXTURE.longestStreak}d`}
-            hint="Sample data"
-            iconColor={theme.warning}
-          />
-        </View>
-      </View>
-
-      {/* ── Linked accounts ───────────────────────────────────────────── */}
-      <View style={styles.section}>
-        <SectionHeader
-          title="Platform accounts"
+          title="Linked account"
           subtitle={
-            fromCache ? 'Offline — showing saved links' : 'Usernames linked to your profile'
+            fromCache ? 'Offline — showing saved link' : 'Username connected to your profile'
           }
         />
-        {dataStatus === 'loading' && accounts.length === 0 ? (
-          <LoadingState label="Loading accounts…" />
-        ) : dataStatus === 'error' && accounts.length === 0 ? (
+        {dataStatus === 'loading' && !lcAccount ? (
+          <LoadingState label="Loading account…" />
+        ) : dataStatus === 'error' && !lcAccount ? (
           <ErrorState
-            message={dataError ?? 'Your linked accounts could not be loaded.'}
+            message={dataError ?? 'Your linked account could not be loaded.'}
             onRetry={() => {
               if (authUser) {
                 void loadData(db, authUser.id);
@@ -218,53 +182,49 @@ export default function ProfileScreen() {
           />
         ) : (
           <>
-            {accounts.length === 0 ? (
-              <ThemedText variant="small" themeColor="textMuted">
-                No platforms linked yet.
-              </ThemedText>
-            ) : (
+            {lcAccount ? (
               <Card padded={false}>
-                {accounts.map((account) => {
-                  const statusTone = STATUS_DOT[account.verificationStatus];
-                  return (
-                    <ListRow
-                      key={account.id}
-                      onPress={() => router.push('/accounts')}
-                      accessibilityLabel={`${account.platform} account @${account.username}, ${STATUS_LABEL[account.verificationStatus]}. Manage accounts.`}
-                      leading={<PlatformBadge platform={account.platform} size="md" />}
-                      title={
-                        <ThemedText variant="heading" numberOfLines={1}>
-                          @{account.username}
-                        </ThemedText>
-                      }
-                      subtitle={
-                        <View style={styles.statusRow}>
-                          <View
-                            style={[
-                              styles.statusDot,
-                              {
-                                backgroundColor:
-                                  statusTone === 'good'
-                                    ? theme.success
-                                    : statusTone === 'bad'
-                                      ? theme.danger
-                                      : theme.textMuted,
-                              },
-                            ]}
-                          />
-                          <ThemedText variant="small" themeColor="textMuted">
-                            {STATUS_LABEL[account.verificationStatus]}
-                          </ThemedText>
-                        </View>
-                      }
-                      trailing={<ChevronRight size={16} color={theme.textMuted} strokeWidth={2} />}
-                    />
-                  );
-                })}
+                <ListRow
+                  onPress={() => router.push('/accounts')}
+                  accessibilityLabel={`LeetCode account @${lcAccount.username}, ${STATUS_LABEL[lcAccount.verificationStatus]}. Manage account.`}
+                  leading={<PlatformBadge platform="leetcode" size="md" />}
+                  title={
+                    <ThemedText variant="heading" numberOfLines={1}>
+                      @{lcAccount.username}
+                    </ThemedText>
+                  }
+                  subtitle={
+                    <View style={styles.statusRow}>
+                      <View
+                        style={[
+                          styles.statusDot,
+                          {
+                            backgroundColor:
+                              STATUS_DOT[lcAccount.verificationStatus] === 'good'
+                                ? theme.success
+                                : STATUS_DOT[lcAccount.verificationStatus] === 'bad'
+                                  ? theme.danger
+                                  : theme.textMuted,
+                          },
+                        ]}
+                      />
+                      <ThemedText variant="small" themeColor="textMuted">
+                        {STATUS_LABEL[lcAccount.verificationStatus]}
+                      </ThemedText>
+                    </View>
+                  }
+                  trailing={<ChevronRight size={16} color={theme.textMuted} strokeWidth={2} />}
+                />
+              </Card>
+            ) : (
+              <Card>
+                <ThemedText variant="small" themeColor="textMuted">
+                  No LeetCode username linked yet.
+                </ThemedText>
               </Card>
             )}
             <PrimaryButton
-              label="Manage accounts"
+              label={lcAccount ? 'Manage account' : 'Link LeetCode'}
               variant="ghost"
               onPress={() => router.push('/accounts')}
             />
@@ -353,13 +313,13 @@ export default function ProfileScreen() {
 
               <SettingRow
                 divider
-                title="Upsolve reminder"
-                subtitle="Nudge me when reviews are due"
+                title="Practice reminder"
+                subtitle="Nudge me when daily reviews are due"
                 control={
                   <Switch
                     value={settings.remindUpsolve}
                     onValueChange={(value) => persist({ remindUpsolve: value })}
-                    accessibilityLabel="Upsolve reminder"
+                    accessibilityLabel="Practice reminder"
                     trackColor={{
                       false: theme.backgroundSelected,
                       true: withAlpha(theme.accent, 0.6),
@@ -386,7 +346,6 @@ export default function ProfileScreen() {
           variant="danger"
           busy={signOutBusy}
           onPress={() => {
-            // The root auth gate redirects to sign-in once the session clears.
             void signOut();
           }}
         />
@@ -398,21 +357,20 @@ export default function ProfileScreen() {
         <Card>
           <View style={styles.aboutRow}>
             <ThemedText variant="small" themeColor="textSecondary">
-              CodeClimb
+              CodeClimb · LeetCode Companion
             </ThemedText>
             <ThemedText variant="smallBold">v{APP_VERSION}</ThemedText>
           </View>
         </Card>
         <ThemedText variant="small" themeColor="textMuted">
-          Revisions and settings are stored on this device; your profile syncs to your account when
-          online.
+          Settings and snapshots are stored locally on this device; your profile syncs to your
+          account when online.
         </ThemedText>
       </View>
     </ScreenContainer>
   );
 }
 
-/** Label + description on the left, control flush right inside a `ListRow`. */
 function SettingRow({
   title,
   subtitle,
@@ -424,7 +382,6 @@ function SettingRow({
   subtitle: string;
   control: React.ReactNode;
   divider?: boolean;
-  /** Renders the control on its own line beneath the label (wide controls). */
   stacked?: boolean;
 }) {
   const text = (
@@ -511,10 +468,6 @@ const styles = StyleSheet.create({
     flex: 1,
     gap: 2,
     minWidth: 0,
-  },
-  statRow: {
-    flexDirection: 'row',
-    gap: Spacing.stack,
   },
   section: {
     gap: Spacing.stack,

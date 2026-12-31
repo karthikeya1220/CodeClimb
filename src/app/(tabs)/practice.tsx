@@ -1,5 +1,13 @@
 import { useQuery } from '@tanstack/react-query';
-import { ExternalLink, Filter, RefreshCw, Sparkles, X } from 'lucide-react-native';
+import {
+  Circle,
+  CircleCheck,
+  ExternalLink,
+  Filter,
+  RefreshCw,
+  Sparkles,
+  X,
+} from 'lucide-react-native';
 import { useMemo, useState } from 'react';
 import { Linking, Pressable, ScrollView, StyleSheet, View } from 'react-native';
 
@@ -16,19 +24,19 @@ import { Card } from '@/components/surface';
 import { ThemedText } from '@/components/themed-text';
 import { Colors, Radius, Spacing } from '@/constants/theme';
 import { PROBLEMS_FIXTURE, TOPICS_FIXTURE } from '@/fixtures/problems';
+import { REVISION_TASKS_FIXTURE } from '@/fixtures/upsolve';
 import { useTheme } from '@/hooks/use-theme';
-import type { ContestItem } from '@/platforms/contests/types';
+import type { LeetCodeSnapshot } from '@/platforms/leetcode/types';
+import { buildLeetCodeProblemUrl } from '@/platforms/summary';
 import {
   buildDailyRecommendations,
   type PracticeRecommendation,
   type RecommendationCategory,
 } from '@/recommendations/engine';
-import { useCodeChefStore } from '@/store/codechef';
-import { useCodeforcesStore } from '@/store/codeforces';
 import { useContestsStore } from '@/store/contests';
 import { useLeetCodeStore } from '@/store/leetcode';
 import { useSettingsStore } from '@/store/settings';
-import type { Difficulty, Problem } from '@/types';
+import type { Difficulty, Problem, RevisionTask } from '@/types';
 
 const DIFFICULTIES: readonly { key: Difficulty | 'all'; label: string }[] = [
   { key: 'all', label: 'All' },
@@ -38,7 +46,6 @@ const DIFFICULTIES: readonly { key: Difficulty | 'all'; label: string }[] = [
 ];
 
 const CATEGORY_LABEL: Record<RecommendationCategory, string> = {
-  weak_area: 'Weak area',
   revision: 'Revision',
   difficulty_progression: 'Progression',
   consistency: 'Consistency',
@@ -53,37 +60,24 @@ export default function PracticeScreen() {
   const [evaluatedAtMs, setEvaluatedAtMs] = useState(() => Date.now());
 
   const dailyGoal = useSettingsStore((state) => state.settings.dailyGoal);
-  const cfSnapshot = useCodeforcesStore((state) => state.snapshot);
   const lcSnapshot = useLeetCodeStore((state) => state.snapshot);
-  const ccSnapshot = useCodeChefStore((state) => state.snapshot);
-  const contestPlatforms = useContestsStore((state) => state.platforms);
+  const lcContestSlice = useContestsStore((state) => state.platforms.leetcode);
 
-  const upcomingContests = useMemo<ContestItem[]>(() => {
-    const items: ContestItem[] = [];
-    for (const platform of ['codeforces', 'leetcode', 'codechef'] as const) {
-      const snap = contestPlatforms[platform].snapshot;
-      if (snap) items.push(...snap.contests);
-    }
-    return items;
-  }, [contestPlatforms]);
+  const upcomingContests = useMemo(
+    () => lcContestSlice.snapshot?.contests ?? [],
+    [lcContestSlice.snapshot],
+  );
 
   const daily = useMemo(
     () =>
       buildDailyRecommendations({
-        codeforces: cfSnapshot,
         leetcode: lcSnapshot,
-        codechef: ccSnapshot,
         upcomingContests,
         dailyGoal,
         dismissedIds,
         nowMs: evaluatedAtMs,
       }),
-    [cfSnapshot, lcSnapshot, ccSnapshot, upcomingContests, dailyGoal, dismissedIds, evaluatedAtMs],
-  );
-
-  const cfRecentSolved = useMemo(
-    () => (cfSnapshot?.solvedProblems ?? []).slice(0, 5),
-    [cfSnapshot],
+    [lcSnapshot, upcomingContests, dailyGoal, dismissedIds, evaluatedAtMs],
   );
 
   const query = useQuery({
@@ -125,7 +119,7 @@ export default function PracticeScreen() {
   return (
     <ScreenContainer
       title="Practice"
-      subtitle="Deterministic recommendations & practice catalog"
+      subtitle="Daily recommendations & LeetCode catalog"
       tabBarSpace
       trailing={
         <Pressable
@@ -167,14 +161,14 @@ export default function PracticeScreen() {
               max={daily.dailyGoal}
               label={
                 solvedToday !== null
-                  ? 'Accepted today in synced Codeforces & LeetCode feeds'
-                  : 'Sync Codeforces or LeetCode to track daily progress'
+                  ? 'Unique accepted today in your LeetCode feed'
+                  : 'Sync LeetCode to track daily progress'
               }
             />
             {solvedToday === null ? (
               <ThemedText variant="small" themeColor="textSecondary">
-                Syncing is required — this count only appears once a Codeforces or LeetCode feed is
-                linked and refreshed.
+                Syncing is required — this count appears once your LeetCode account is linked and
+                fetched.
               </ThemedText>
             ) : null}
           </View>
@@ -210,7 +204,7 @@ export default function PracticeScreen() {
             description={
               daily.hasEnoughData
                 ? 'You dismissed all current suggestions. Tap Refresh to restore them.'
-                : 'Link and sync Codeforces or LeetCode from your Profile to generate grounded recommendations.'
+                : 'Link and sync LeetCode from your Profile to generate grounded recommendations.'
             }
             actionLabel={daily.hasEnoughData ? 'Restore' : undefined}
             onAction={daily.hasEnoughData ? handleRefreshRecommendations : undefined}
@@ -218,55 +212,14 @@ export default function PracticeScreen() {
         )}
       </View>
 
-      {/* Live Codeforces recently solved */}
-      {cfSnapshot && cfRecentSolved.length > 0 ? (
-        <View style={styles.section}>
-          <SectionHeader
-            title="Recently solved on Codeforces"
-            subtitle={
-              cfSnapshot.stats.submissionsTruncated
-                ? `${cfSnapshot.stats.uniqueSolvedCount} unique solved in latest ${cfSnapshot.stats.totalSubmissions} submissions`
-                : `${cfSnapshot.stats.uniqueSolvedCount} unique solved problems`
-            }
-          />
-          <Card padded={false}>
-            {cfRecentSolved.map((sub, index) => (
-              <ListRow
-                key={sub.problemId}
-                divider={index > 0}
-                title={
-                  <ThemedText variant="heading">
-                    {sub.contestId
-                      ? `${sub.contestId}${sub.problemIndex}. `
-                      : `${sub.problemIndex}. `}
-                    {sub.problemName}
-                  </ThemedText>
-                }
-                subtitle={
-                  <ThemedText variant="small" themeColor="textSecondary">
-                    {sub.tags.length > 0 ? sub.tags.slice(0, 4).join(' · ') : 'No tags'}
-                  </ThemedText>
-                }
-                meta={
-                  <>
-                    <PlatformBadge platform="codeforces" size="sm" />
-                    <ThemedText variant="small" themeColor="textMuted">
-                      {sub.problemRating !== null ? `★ ${sub.problemRating} · ` : ''}
-                      {sub.programmingLanguage}
-                    </ThemedText>
-                  </>
-                }
-              />
-            ))}
-          </Card>
-        </View>
-      ) : null}
+      {/* Restored LeetCode-only upsolve & spaced review section */}
+      <UpsolveRevisionSection lcSnapshot={lcSnapshot} />
 
-      {/* Sample problem catalog (Task 001 fixture, clearly labeled) */}
+      {/* Sample LeetCode problem catalog (fixture, clearly labeled) */}
       <View style={styles.section}>
         <SectionHeader
           title="Sample problem catalog"
-          subtitle="Task 001 fixture list for browsing by difficulty and topic"
+          subtitle="Fixture list for browsing by difficulty and topic"
         />
         <View style={styles.chipRow}>
           {DIFFICULTIES.map((option) => (
@@ -378,17 +331,9 @@ function PrimaryRecommendation({
           {recommendation.explanation}
         </ThemedText>
         <View style={styles.rowMeta}>
-          {recommendation.platform ? (
-            <PlatformBadge platform={recommendation.platform} size="sm" onDark />
-          ) : null}
           {recommendation.difficultyLabel ? (
             <ThemedText variant="smallBold" themeColor="inverseSecondary">
               {recommendation.difficultyLabel}
-            </ThemedText>
-          ) : null}
-          {recommendation.tags.length > 0 ? (
-            <ThemedText variant="small" themeColor="inverseMuted" numberOfLines={1}>
-              {recommendation.tags.join(' · ')}
             </ThemedText>
           ) : null}
         </View>
@@ -433,17 +378,9 @@ function RecommendationRow({
           >
             {isEvidence ? 'Evidence' : 'Guidance'}
           </ThemedText>
-          {recommendation.platform ? (
-            <PlatformBadge platform={recommendation.platform} size="sm" />
-          ) : null}
           {recommendation.difficultyLabel ? (
             <ThemedText variant="smallBold" themeColor="textMuted">
               {recommendation.difficultyLabel}
-            </ThemedText>
-          ) : null}
-          {recommendation.tags.length > 0 ? (
-            <ThemedText variant="small" themeColor="textMuted" numberOfLines={1}>
-              {recommendation.tags.join(' · ')}
             </ThemedText>
           ) : null}
         </>
@@ -462,6 +399,145 @@ function RecommendationRow({
   );
 }
 
+function UpsolveRevisionSection({ lcSnapshot }: { lcSnapshot: LeetCodeSnapshot | null }) {
+  const theme = useTheme();
+  const [completed, setCompleted] = useState<Record<string, boolean>>({});
+  const tasks = REVISION_TASKS_FIXTURE;
+  const doneCount = tasks.filter((task) => completed[task.id]).length;
+
+  const toggle = (task: RevisionTask) => {
+    setCompleted((current) => ({ ...current, [task.id]: !current[task.id] }));
+  };
+
+  const recentAccepted = (lcSnapshot?.recentAccepted ?? []).slice(0, 3);
+  const dueToday = tasks.filter((task) => task.dueInDays === 0);
+  const later = tasks.filter((task) => task.dueInDays > 0);
+
+  return (
+    <View style={styles.section}>
+      <SectionHeader
+        title="Upsolve & revision"
+        subtitle="Re-solve from memory · LeetCode public data does not expose failed attempts"
+      />
+
+      {recentAccepted.length > 0 ? (
+        <Card padded={false}>
+          {recentAccepted.map((sub, index) => {
+            const url = buildLeetCodeProblemUrl(sub.titleSlug);
+            return (
+              <ListRow
+                key={sub.id}
+                divider={index > 0}
+                onPress={url ? () => void Linking.openURL(url) : undefined}
+                accessibilityRole={url ? 'link' : 'text'}
+                title={
+                  <ThemedText variant="heading" numberOfLines={1}>
+                    {sub.title}
+                  </ThemedText>
+                }
+                subtitle={
+                  <ThemedText variant="small" themeColor="textSecondary">
+                    Accepted submission from your synced feed · re-solve cleanly from memory
+                  </ThemedText>
+                }
+                meta={
+                  <>
+                    <PlatformBadge platform="leetcode" size="sm" />
+                    <ThemedText variant="small" themeColor="textMuted">
+                      Live feed
+                    </ThemedText>
+                  </>
+                }
+                trailing={
+                  url ? (
+                    <ExternalLink size={15} color={theme.textMuted} strokeWidth={1.75} />
+                  ) : undefined
+                }
+              />
+            );
+          })}
+        </Card>
+      ) : null}
+
+      <Card style={styles.revisionProgress}>
+        <ProgressBar
+          value={doneCount}
+          max={tasks.length}
+          label="Sample review queue (preview)"
+          trailingLabel={`${doneCount} / ${tasks.length}`}
+        />
+        <ThemedText variant="small" themeColor="textMuted">
+          Sample LeetCode items only — not your submission history. Failed attempts and wrong
+          answers are unavailable from LeetCode’s public endpoint.
+        </ThemedText>
+      </Card>
+
+      <Card padded={false}>
+        {[...dueToday, ...later].map((task, index) => {
+          const done = Boolean(completed[task.id]);
+          return (
+            <ListRow
+              key={task.id}
+              divider={index > 0}
+              onPress={() => toggle(task)}
+              accessibilityRole="checkbox"
+              accessibilityState={{ checked: done }}
+              leading={
+                done ? (
+                  <CircleCheck size={20} color={theme.success} strokeWidth={2} />
+                ) : (
+                  <Circle size={20} color={theme.textMuted} strokeWidth={1.75} />
+                )
+              }
+              title={
+                <ThemedText
+                  variant="heading"
+                  style={
+                    done
+                      ? { textDecorationLine: 'line-through', color: theme.textMuted }
+                      : undefined
+                  }
+                >
+                  {task.problemTitle}
+                </ThemedText>
+              }
+              subtitle={
+                <ThemedText variant="small" themeColor="textSecondary">
+                  {task.reason}
+                </ThemedText>
+              }
+              meta={
+                <>
+                  <PlatformBadge platform="leetcode" size="sm" />
+                  <DifficultyPill difficulty={task.difficulty} size="sm" />
+                  <ThemedText variant="small" themeColor="textMuted">
+                    review #{task.reviewRound}
+                  </ThemedText>
+                </>
+              }
+              trailing={
+                <ThemedText
+                  variant="smallBold"
+                  numberOfLines={1}
+                  themeColor={task.dueInDays === 0 ? 'text' : 'textMuted'}
+                >
+                  {dueLabel(task)}
+                </ThemedText>
+              }
+            />
+          );
+        })}
+      </Card>
+    </View>
+  );
+}
+
+function dueLabel(task: RevisionTask): string {
+  if (task.dueInDays === 0) return 'Due today';
+  if (task.dueInDays === 1) return 'Due tomorrow';
+  return `Due in ${task.dueInDays}d`;
+}
+
 function ProblemRow({ problem, divider }: { problem: Problem; divider: boolean }) {
   return (
     <ListRow
@@ -474,7 +550,7 @@ function ProblemRow({ problem, divider }: { problem: Problem; divider: boolean }
       }
       meta={
         <>
-          <PlatformBadge platform={problem.platform} size="sm" />
+          <PlatformBadge platform="leetcode" size="sm" />
           <DifficultyPill difficulty={problem.difficulty} size="sm" />
           <ThemedText variant="small" themeColor="textMuted">
             {problem.acceptance}% acceptance · ~{problem.estimatedMinutes} min
@@ -504,6 +580,9 @@ const styles = StyleSheet.create({
   },
   section: {
     gap: Spacing.stack,
+  },
+  revisionProgress: {
+    gap: Spacing.two,
   },
   goalRow: {
     flexDirection: 'row',

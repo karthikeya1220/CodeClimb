@@ -5,6 +5,7 @@ import { ActivityIndicator, Pressable, StyleSheet, View } from 'react-native';
 
 import { Metric } from '@/components/metric';
 import { PlatformBadge } from '@/components/platform-badge';
+import { Card } from '@/components/surface';
 import { ThemedText } from '@/components/themed-text';
 import { Radius, Spacing, withAlpha } from '@/constants/theme';
 import { useTheme } from '@/hooks/use-theme';
@@ -38,14 +39,9 @@ export function LeetCodeCard({ compact = false }: { compact?: boolean }) {
   const error = useLeetCodeStore((state) => state.error);
   const sync = useLeetCodeStore((state) => state.sync);
 
-  const cardStyle = [
-    styles.card,
-    { backgroundColor: theme.backgroundElement, borderColor: theme.border },
-  ];
-
   if (!lcAccount) {
     return (
-      <View style={cardStyle}>
+      <Card style={styles.card}>
         <View style={styles.header}>
           <PlatformBadge platform="leetcode" size="sm" />
           <Pressable
@@ -61,7 +57,7 @@ export function LeetCodeCard({ compact = false }: { compact?: boolean }) {
         <ThemedText variant="small" themeColor="textMuted">
           Connect a username to view solved counts, contest rating, and recent accepted problems.
         </ThemedText>
-      </View>
+      </Card>
     );
   }
 
@@ -74,7 +70,7 @@ export function LeetCodeCard({ compact = false }: { compact?: boolean }) {
     snapshot !== null && snapshot.usernameKey === normalizeLeetCodeUsername(lcAccount.username);
 
   return (
-    <View style={cardStyle}>
+    <Card style={styles.card}>
       <View style={styles.header}>
         <View style={styles.titleRow}>
           <PlatformBadge platform="leetcode" size="md" />
@@ -195,15 +191,12 @@ export function LeetCodeCard({ compact = false }: { compact?: boolean }) {
           Tap Fetch to pull public solved counts and contest ranking.
         </ThemedText>
       ) : null}
-    </View>
+    </Card>
   );
 }
 
 const styles = StyleSheet.create({
   card: {
-    borderWidth: StyleSheet.hairlineWidth,
-    borderRadius: Radius.lg,
-    padding: 16,
     gap: 12,
   },
   header: {

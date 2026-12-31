@@ -2,44 +2,34 @@ import { router } from 'expo-router';
 import { useSQLiteContext } from 'expo-sqlite';
 import { useState } from 'react';
 import { Pressable, StyleSheet, View } from 'react-native';
-import { Check, Pencil, Plug, Trash2, X } from 'lucide-react-native';
+import { Check, Pencil, Trash2, X } from 'lucide-react-native';
 
 import { FormField, PrimaryButton } from '@/components/form-fields';
-import { ListRow } from '@/components/list-row';
 import { PlatformBadge } from '@/components/platform-badge';
 import { ScreenContainer } from '@/components/screen-container';
 import { SectionHeader } from '@/components/section-header';
+import { ErrorState, LoadingState } from '@/components/states';
 import { Card } from '@/components/surface';
-import { ErrorState, LoadingState, Notice } from '@/components/states';
 import { ThemedText } from '@/components/themed-text';
-import { Hairline, Radius, Spacing, withAlpha } from '@/constants/theme';
+import { Radius, Spacing, withAlpha } from '@/constants/theme';
 import { useTheme } from '@/hooks/use-theme';
 import { validateUsername } from '@/lib/validation';
 import { useAuthStore } from '@/store/auth';
-import { useCodeChefStore } from '@/store/codechef';
-import { useCodeforcesStore } from '@/store/codeforces';
 import { useDataStore } from '@/store/data';
 import { useLeetCodeStore } from '@/store/leetcode';
-import type { PlatformAccount, PlatformId, VerificationStatus } from '@/types';
-
-const PLATFORMS: readonly PlatformId[] = ['leetcode', 'codeforces', 'codechef'];
+import type { PlatformAccount, VerificationStatus } from '@/types';
 
 const STATUS_COPY: Record<VerificationStatus, { label: string; tone: 'muted' | 'good' | 'bad' }> = {
-  unverified: { label: 'Unverified', tone: 'muted' },
+  unverified: { label: 'Ownership unverified', tone: 'muted' },
   verified: { label: 'Verified', tone: 'good' },
   sync_error: { label: 'Sync issue', tone: 'bad' },
 };
 
-/**
- * Account management: add, edit and disconnect linked platform usernames.
- *
- * Every account starts `unverified` — entering a username never marks it
- * verified (the server enforces this too).
- */
 export default function AccountsScreen() {
   const db = useSQLiteContext();
   const theme = useTheme();
   const accounts = useDataStore((state) => state.accounts);
+  const lcAccount = accounts.find((account) => account.platform === 'leetcode') ?? null;
   const status = useDataStore((state) => state.status);
   const fromCache = useDataStore((state) => state.fromCache);
   const unsyncedCount = useDataStore((state) => state.unsyncedCount);
@@ -47,27 +37,18 @@ export default function AccountsScreen() {
   const load = useDataStore((state) => state.load);
   const saveAccount = useDataStore((state) => state.saveAccount);
   const disconnectAccount = useDataStore((state) => state.disconnectAccount);
-  const clearCodeforcesCache = useCodeforcesStore((state) => state.clearCache);
   const clearLeetCodeCache = useLeetCodeStore((state) => state.clearCache);
-  const clearCodeChefCache = useCodeChefStore((state) => state.clearCache);
 
-  // Editing state: `null` = list view, otherwise the platform being added/edited.
-  const [editing, setEditing] = useState<PlatformId | null>(null);
+  const [editing, setEditing] = useState(false);
   const [editId, setEditId] = useState<string | undefined>(undefined);
   const [username, setUsername] = useState('');
   const [fieldError, setFieldError] = useState<string | null>(null);
   const [formError, setFormError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
-  const [confirmDelete, setConfirmDelete] = useState<string | null>(null);
+  const [confirmDelete, setConfirmDelete] = useState(false);
 
   const startAdd = () => {
-    const linked = new Set(accounts.map((account) => account.platform));
-    const next = PLATFORMS.find((platform) => !linked.has(platform));
-    if (!next) {
-      setFormError('All three platforms are already linked.');
-      return;
-    }
-    setEditing(next);
+    setEditing(true);
     setEditId(undefined);
     setUsername('');
     setFieldError(null);
@@ -75,7 +56,7 @@ export default function AccountsScreen() {
   };
 
   const startEdit = (account: PlatformAccount) => {
-    setEditing(account.platform);
+    setEditing(true);
     setEditId(account.id);
     setUsername(account.username);
     setFieldError(null);
@@ -83,7 +64,7 @@ export default function AccountsScreen() {
   };
 
   const cancelEdit = () => {
-    setEditing(null);
+    setEditing(false);
     setEditId(undefined);
     setUsername('');
     setFieldError(null);
@@ -91,29 +72,25 @@ export default function AccountsScreen() {
   };
 
   const submit = async () => {
-    if (!editing) {
-      return;
-    }
-    const check = validateUsername(editing, username);
+    const check = validateUsername('leetcode', username);
     if (!check.ok) {
       setFieldError(check.error);
       return;
     }
     const authUser = useAuthStore.getState().user;
-    if (!authUser) {
-      return;
-    }
+    if (!authUser) return;
+
     setBusy(true);
     setFormError(null);
     try {
       await saveAccount(db, authUser.id, {
         ...(editId ? { id: editId } : {}),
-        platform: editing,
+        platform: 'leetcode',
         username: check.value,
       });
       cancelEdit();
     } catch (cause) {
-      setFormError(cause instanceof Error ? cause.message : 'Could not save the account.');
+      setFormError(cause instanceof Error ? cause.message : 'Could not save the username.');
     } finally {
       setBusy(false);
     }
@@ -121,21 +98,14 @@ export default function AccountsScreen() {
 
   const disconnect = async (account: PlatformAccount) => {
     const authUser = useAuthStore.getState().user;
-    if (!authUser) {
-      return;
-    }
+    if (!authUser) return;
+
     setBusy(true);
     setFormError(null);
     try {
       await disconnectAccount(db, authUser.id, account.id);
-      if (account.platform === 'codeforces') {
-        await clearCodeforcesCache(db, authUser.id, account.username);
-      } else if (account.platform === 'leetcode') {
-        await clearLeetCodeCache(db, authUser.id, account.username);
-      } else if (account.platform === 'codechef') {
-        await clearCodeChefCache(db, authUser.id, account.username);
-      }
-      setConfirmDelete(null);
+      await clearLeetCodeCache(db, authUser.id, account.username);
+      setConfirmDelete(false);
     } catch (cause) {
       setFormError(cause instanceof Error ? cause.message : 'Could not disconnect the account.');
     } finally {
@@ -145,13 +115,12 @@ export default function AccountsScreen() {
 
   return (
     <ScreenContainer
-      eyebrow="Accounts"
-      title="Linked accounts"
-      subtitle={fromCache ? 'Offline — showing saved data' : 'Your coding platforms'}
+      title="LeetCode account"
+      subtitle={fromCache ? 'Offline — showing saved link' : 'Manage your connected username'}
       trailing={
         <Pressable
           onPress={() => router.back()}
-          accessibilityLabel="Close linked accounts"
+          accessibilityLabel="Close account settings"
           accessibilityRole="button"
           style={({ pressed }) => [
             styles.closeButton,
@@ -164,148 +133,136 @@ export default function AccountsScreen() {
       }
     >
       {unsyncedCount > 0 ? (
-        <Notice tone="warning">
-          <ThemedText variant="small" themeColor="warning">
+        <View
+          style={[
+            styles.banner,
+            { backgroundColor: withAlpha(theme.warning, 0.1), borderColor: theme.warning },
+          ]}
+        >
+          <ThemedText variant="small" style={{ color: theme.warning }}>
             {unsyncedCount} change{unsyncedCount === 1 ? '' : 's'} waiting to sync
           </ThemedText>
-        </Notice>
+        </View>
       ) : null}
 
       {editing ? (
-        <View style={styles.section}>
+        <Card style={styles.editor}>
           <SectionHeader
-            title={editId ? 'Edit username' : `Link ${platformLabel(editing)}`}
-            subtitle="Format-checked only — not verified against the platform"
+            title={editId ? 'Edit username' : 'Link LeetCode'}
+            subtitle="Format-checked only — does not prove account ownership"
           />
-          <Card>
-            <FormField
-              label={usernameLabel(editing)}
-              value={username}
-              onChangeText={(value) => {
-                setUsername(value);
-                setFieldError(null);
-              }}
-              error={fieldError}
-              autoCapitalize="none"
-              autoFocus
-              returnKeyType="done"
-              onSubmitEditing={() => void submit()}
-              placeholder={usernamePlaceholder(editing)}
-            />
-            {formError ? (
-              <ThemedText variant="small" themeColor="danger" accessibilityRole="alert">
-                {formError}
-              </ThemedText>
-            ) : null}
-            <View style={styles.editorActions}>
-              <PrimaryButton label="Save" onPress={() => void submit()} busy={busy} />
-              <PrimaryButton label="Cancel" variant="ghost" onPress={cancelEdit} disabled={busy} />
-            </View>
-          </Card>
-        </View>
-      ) : (
-        <PrimaryButton label="Link a platform" onPress={startAdd} />
-      )}
+          <FormField
+            label="LeetCode username"
+            value={username}
+            onChangeText={(value) => {
+              setUsername(value);
+              setFieldError(null);
+            }}
+            error={fieldError}
+            autoCapitalize="none"
+            autoFocus
+            returnKeyType="done"
+            onSubmitEditing={() => void submit()}
+            placeholder="e.g. lee215"
+          />
+          {formError ? (
+            <ThemedText variant="small" themeColor="danger" accessibilityRole="alert">
+              {formError}
+            </ThemedText>
+          ) : null}
+          <View style={styles.editorActions}>
+            <PrimaryButton label="Save username" onPress={() => void submit()} busy={busy} />
+            <PrimaryButton label="Cancel" variant="ghost" onPress={cancelEdit} disabled={busy} />
+          </View>
+        </Card>
+      ) : !lcAccount ? (
+        <PrimaryButton label="Link LeetCode username" onPress={startAdd} />
+      ) : null}
 
       <View style={styles.section}>
-        <SectionHeader title="Connected" subtitle="Status reflects server-side verification" />
-        {status === 'loading' && accounts.length === 0 ? (
-          <LoadingState label="Loading accounts…" />
-        ) : status === 'error' && accounts.length === 0 ? (
+        <SectionHeader title="Connection" />
+        {status === 'loading' && !lcAccount ? (
+          <LoadingState label="Loading account…" />
+        ) : status === 'error' && !lcAccount ? (
           <ErrorState
-            message={error ?? 'Your linked accounts could not be loaded.'}
+            message={error ?? 'Your account could not be loaded.'}
             onRetry={() => {
               const authUser = useAuthStore.getState().user;
-              if (authUser) {
-                void load(db, authUser.id);
-              }
+              if (authUser) void load(db, authUser.id);
             }}
           />
-        ) : accounts.length === 0 ? (
+        ) : !lcAccount ? (
           <ThemedText variant="small" themeColor="textMuted">
-            Nothing linked yet. Add a platform to show it on your profile.
+            No LeetCode username linked yet.
           </ThemedText>
         ) : (
-          <Card padded={false}>
-            {accounts.map((account, index) => {
-              const statusMeta = STATUS_COPY[account.verificationStatus];
-              const confirming = confirmDelete === account.id;
-              const statusColor =
-                statusMeta.tone === 'good'
-                  ? theme.success
-                  : statusMeta.tone === 'bad'
-                    ? theme.danger
-                    : theme.textMuted;
-              return (
-                <ListRow
-                  key={account.id}
-                  divider={index > 0}
-                  leading={<PlatformBadge platform={account.platform} size="md" />}
-                  title={
-                    <ThemedText variant="heading" numberOfLines={1}>
-                      @{account.username}
-                    </ThemedText>
-                  }
-                  subtitle={
-                    <View style={styles.statusRow}>
-                      <View style={[styles.statusDot, { backgroundColor: statusColor }]} />
-                      <ThemedText variant="small" themeColor="textMuted">
-                        {statusMeta.label}
-                      </ThemedText>
-                    </View>
-                  }
-                  trailing={
-                    <View style={styles.accountActions}>
-                      <IconButton
-                        label={`Edit ${platformLabel(account.platform)} username`}
-                        icon={<Pencil size={15} color={theme.textSecondary} strokeWidth={2.25} />}
-                        onPress={() => startEdit(account)}
-                        disabled={busy}
-                      />
-                      {confirming ? (
-                        <>
-                          <IconButton
-                            label={`Confirm disconnect ${account.username}`}
-                            icon={<Check size={15} color={theme.danger} strokeWidth={2.5} />}
-                            onPress={() => void disconnect(account)}
-                            disabled={busy}
-                            danger
-                          />
-                          <IconButton
-                            label="Cancel disconnect"
-                            icon={<X size={15} color={theme.textSecondary} strokeWidth={2.5} />}
-                            onPress={() => setConfirmDelete(null)}
-                            disabled={busy}
-                          />
-                        </>
-                      ) : (
-                        <IconButton
-                          label={`Disconnect ${account.username}`}
-                          icon={<Trash2 size={15} color={theme.textSecondary} strokeWidth={2.25} />}
-                          onPress={() => setConfirmDelete(account.id)}
-                          disabled={busy}
-                        />
-                      )}
-                    </View>
-                  }
+          <Card style={styles.accountRow}>
+            <PlatformBadge platform="leetcode" size="sm" />
+            <View style={styles.accountMeta}>
+              <ThemedText variant="heading">@{lcAccount.username}</ThemedText>
+              <View style={styles.statusRow}>
+                <View
+                  style={[
+                    styles.statusDot,
+                    {
+                      backgroundColor:
+                        STATUS_COPY[lcAccount.verificationStatus].tone === 'good'
+                          ? theme.success
+                          : STATUS_COPY[lcAccount.verificationStatus].tone === 'bad'
+                            ? theme.danger
+                            : theme.textMuted,
+                    },
+                  ]}
                 />
-              );
-            })}
+                <ThemedText variant="small" themeColor="textMuted">
+                  {STATUS_COPY[lcAccount.verificationStatus].label}
+                </ThemedText>
+              </View>
+            </View>
+            <View style={styles.accountActions}>
+              <IconButton
+                label="Edit LeetCode username"
+                icon={<Pencil size={14} color={theme.textSecondary} strokeWidth={1.75} />}
+                onPress={() => startEdit(lcAccount)}
+                disabled={busy}
+              />
+              {confirmDelete ? (
+                <View style={styles.confirmRow}>
+                  <IconButton
+                    label="Confirm disconnect"
+                    icon={<Check size={14} color={theme.danger} strokeWidth={2} />}
+                    onPress={() => void disconnect(lcAccount)}
+                    disabled={busy}
+                    danger
+                  />
+                  <IconButton
+                    label="Cancel disconnect"
+                    icon={<X size={14} color={theme.textSecondary} strokeWidth={2} />}
+                    onPress={() => setConfirmDelete(false)}
+                    disabled={busy}
+                  />
+                </View>
+              ) : (
+                <IconButton
+                  label="Disconnect LeetCode account"
+                  icon={<Trash2 size={14} color={theme.textSecondary} strokeWidth={1.75} />}
+                  onPress={() => setConfirmDelete(true)}
+                  disabled={busy}
+                />
+              )}
+            </View>
           </Card>
         )}
       </View>
 
-      <View style={styles.footnote}>
-        <Plug size={13} color={theme.textMuted} strokeWidth={2.25} />
-        <ThemedText variant="small" themeColor="textMuted" style={styles.footnoteText}>
-          Linking only stores your username. Verification and stats sync arrive in a later release.
-        </ThemedText>
-      </View>
+      <ThemedText variant="small" themeColor="textMuted">
+        CodeClimb never asks for your LeetCode password, session cookie, or browser token. Usernames
+        remain marked ownership-unverified until a verification challenge exists.
+      </ThemedText>
     </ScreenContainer>
   );
 }
 
-/** Icon-only action button used in the account rows. */
 function IconButton({
   label,
   icon,
@@ -320,7 +277,6 @@ function IconButton({
   danger?: boolean;
 }) {
   const theme = useTheme();
-
   return (
     <Pressable
       onPress={onPress}
@@ -342,46 +298,39 @@ function IconButton({
   );
 }
 
-function platformLabel(platform: PlatformId): string {
-  switch (platform) {
-    case 'leetcode':
-      return 'LeetCode';
-    case 'codeforces':
-      return 'Codeforces';
-    default:
-      return 'CodeChef';
-  }
-}
-
-function usernameLabel(platform: PlatformId): string {
-  return platform === 'codeforces' ? 'Codeforces handle' : `${platformLabel(platform)} username`;
-}
-
-function usernamePlaceholder(platform: PlatformId): string {
-  switch (platform) {
-    case 'leetcode':
-      return 'e.g. neal_wu';
-    case 'codeforces':
-      return 'e.g. tourist';
-    default:
-      return 'e.g. joffan';
-  }
-}
-
 const styles = StyleSheet.create({
+  banner: {
+    borderWidth: StyleSheet.hairlineWidth,
+    borderRadius: Radius.sm,
+    paddingVertical: 8,
+    paddingHorizontal: 12,
+    alignItems: 'center',
+  },
   closeButton: {
     width: 34,
     height: 34,
-    borderRadius: Radius.xs,
-    borderWidth: Hairline,
+    borderRadius: Radius.pill,
+    borderWidth: StyleSheet.hairlineWidth,
     alignItems: 'center',
     justifyContent: 'center',
   },
-  section: {
-    gap: Spacing.stack,
+  editor: {
+    gap: 12,
   },
   editorActions: {
     gap: Spacing.two,
+  },
+  section: {
+    gap: 10,
+  },
+  accountRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 12,
+  },
+  accountMeta: {
+    flex: 1,
+    gap: 2,
   },
   statusRow: {
     flexDirection: 'row',
@@ -398,6 +347,10 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     gap: 6,
   },
+  confirmRow: {
+    flexDirection: 'row',
+    gap: 6,
+  },
   iconButton: {
     width: 32,
     height: 32,
@@ -405,15 +358,7 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
   },
-  footnote: {
-    flexDirection: 'row',
-    alignItems: 'flex-start',
-    gap: Spacing.two,
-  },
-  footnoteText: {
-    flex: 1,
-  },
   pressed: {
-    opacity: 0.7,
+    opacity: 0.72,
   },
 });

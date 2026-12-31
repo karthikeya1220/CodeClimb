@@ -12,8 +12,6 @@ import { DATABASE_NAME, migrateDatabase } from '@/db';
 import { useColorSchemePreference, useTheme } from '@/hooks/use-theme';
 import { configureNotificationHandler } from '@/platforms/contests/notifications';
 import { useAuthStore } from '@/store/auth';
-import { useCodeChefStore } from '@/store/codechef';
-import { useCodeforcesStore } from '@/store/codeforces';
 import { useDataStore } from '@/store/data';
 import { useLeetCodeStore } from '@/store/leetcode';
 import { useRemindersStore } from '@/store/reminders';
@@ -83,21 +81,6 @@ export default function RootLayout() {
   );
 }
 
-/**
- * Auth gate + offline sync host.
- *
- * Routing is driven by `Stack.Protected` guards with complementary conditions
- * (the Expo Router SDK 58 pattern):
- *  - `(auth)`  visible while signed out;
- *  - `onboarding` visible while signed in but not yet onboarded;
- *  - `(tabs)` / `accounts` visible while signed in AND onboarded.
- * Guard *changes* handle every in-app transition (sign-in, sign-out, onboarding
- * completion) — the router falls back to the first screen whose guard passes.
- *
- * While the session is restoring (and while the first profile load runs) a
- * full-screen loader shows instead, so the login screen never flashes for a
- * returning user.
- */
 function AppShell() {
   const db = useSQLiteContext();
   const theme = useTheme();
@@ -117,21 +100,10 @@ function AppShell() {
   const flushData = useDataStore((state) => state.flush);
   const resetData = useDataStore((state) => state.reset);
 
-  const hydrateCodeforces = useCodeforcesStore((state) => state.hydrate);
-  const resetCodeforces = useCodeforcesStore((state) => state.reset);
-
   const hydrateLeetCode = useLeetCodeStore((state) => state.hydrate);
   const resetLeetCode = useLeetCodeStore((state) => state.reset);
-
-  const hydrateCodeChef = useCodeChefStore((state) => state.hydrate);
-  const resetCodeChef = useCodeChefStore((state) => state.reset);
-
-  const cfSnapshot = useCodeforcesStore((state) => state.snapshot);
-  const cfFromCache = useCodeforcesStore((state) => state.fromCache);
   const lcSnapshot = useLeetCodeStore((state) => state.snapshot);
   const lcFromCache = useLeetCodeStore((state) => state.fromCache);
-  const ccSnapshot = useCodeChefStore((state) => state.snapshot);
-  const ccFromCache = useCodeChefStore((state) => state.fromCache);
 
   const hydrateReminders = useRemindersStore((state) => state.hydrate);
 
@@ -141,17 +113,14 @@ function AppShell() {
   const signedIn = authStatus === 'authenticated';
   const onboardingCompleted = profile?.onboardingCompleted ?? false;
 
-  // Settings persistence (Task 001) — unchanged.
   useEffect(() => {
     void hydrate(db);
   }, [db, hydrate]);
 
-  // Reconcile persisted local contest reminders with OS on launch.
   useEffect(() => {
     void hydrateReminders(db);
   }, [db, hydrateReminders]);
 
-  // Open Contests tab when user taps a local contest reminder notification.
   useEffect(() => {
     if (Platform.OS === 'web') {
       return;
@@ -165,45 +134,29 @@ function AppShell() {
     return () => subscription.remove();
   }, []);
 
-  // 1. Restore the persisted session once on launch.
   useEffect(() => {
     void restoreSession();
   }, [restoreSession]);
 
-  // 2. Live auth state (sign-in/sign-out from anywhere).
   useEffect(() => startListener(), [startListener]);
 
-  // 3. Load profile/accounts/goals (cache-then-network) when signed in.
   useEffect(() => {
     if (authStatus === 'authenticated' && authUser) {
       void loadData(db, authUser.id);
     }
   }, [authStatus, authUser, db, loadData]);
 
-  // 4. Wipe in-memory server data on sign-out (SQLite rows stay keyed per
-  //    user, so the next account can never see them).
+  // Wipe all user-scoped in-memory state unconditionally on sign-out.
   useEffect(() => {
     if (authStatus === 'unauthenticated') {
       if (dataStatus !== 'idle') {
         resetData();
       }
-      resetCodeforces();
       resetLeetCode();
-      resetCodeChef();
     }
-  }, [authStatus, dataStatus, resetData, resetCodeforces, resetLeetCode, resetCodeChef]);
+  }, [authStatus, dataStatus, resetData, resetLeetCode]);
 
-  // 4b. Cache-first hydration of Codeforces snapshot for linked handle.
-  const cfHandle = accounts.find((account) => account.platform === 'codeforces')?.username ?? null;
-  useEffect(() => {
-    if (signedIn && authUser && cfHandle) {
-      void hydrateCodeforces(db, authUser.id, cfHandle);
-    } else {
-      resetCodeforces();
-    }
-  }, [signedIn, authUser, cfHandle, db, hydrateCodeforces, resetCodeforces]);
-
-  // 4c. Cache-first hydration of LeetCode snapshot for linked username.
+  // Cache-first hydration for linked LeetCode username.
   const lcHandle = accounts.find((account) => account.platform === 'leetcode')?.username ?? null;
   useEffect(() => {
     if (signedIn && authUser && lcHandle) {
@@ -213,27 +166,7 @@ function AppShell() {
     }
   }, [signedIn, authUser, lcHandle, db, hydrateLeetCode, resetLeetCode]);
 
-  // 4d. Cache-first hydration of CodeChef manual stats for linked username.
-  const ccHandle = accounts.find((account) => account.platform === 'codechef')?.username ?? null;
-  useEffect(() => {
-    if (signedIn && authUser && ccHandle) {
-      void hydrateCodeChef(db, authUser.id, ccHandle);
-    } else {
-      resetCodeChef();
-    }
-  }, [signedIn, authUser, ccHandle, db, hydrateCodeChef, resetCodeChef]);
-
-  // 4e. Record daily local progress snapshots after successful live syncs / manual saves.
-  useEffect(() => {
-    if (signedIn && authUser && cfSnapshot && !cfFromCache) {
-      void recordProgressSnapshot(db, authUser.id, 'codeforces', {
-        totalSolved: cfSnapshot.stats.uniqueSolvedCount,
-        rating: cfSnapshot.stats.currentRating,
-        contests: cfSnapshot.stats.ratedContests,
-      });
-    }
-  }, [signedIn, authUser, cfSnapshot, cfFromCache, db]);
-
+  // Record a daily local snapshot only after a fresh live LeetCode sync.
   useEffect(() => {
     if (signedIn && authUser && lcSnapshot && !lcFromCache) {
       void recordProgressSnapshot(db, authUser.id, 'leetcode', {
@@ -247,17 +180,6 @@ function AppShell() {
     }
   }, [signedIn, authUser, lcSnapshot, lcFromCache, db]);
 
-  useEffect(() => {
-    if (signedIn && authUser && ccSnapshot && !ccFromCache) {
-      void recordProgressSnapshot(db, authUser.id, 'codechef', {
-        totalSolved: ccSnapshot.totalSolved,
-        rating: ccSnapshot.rating,
-        contests: null,
-      });
-    }
-  }, [signedIn, authUser, ccSnapshot, ccFromCache, db]);
-
-  // 5. Retry queued offline edits when connectivity returns…
   const unsyncedCount = useDataStore((state) => state.unsyncedCount);
   const wasOnline = useRef(online);
   useEffect(() => {
@@ -267,7 +189,6 @@ function AppShell() {
     wasOnline.current = online;
   }, [online, signedIn, authUser, unsyncedCount, db, flushData]);
 
-  // …and once after the initial load (picks up ops queued last session).
   const flushedForUser = useRef<string | null>(null);
   useEffect(() => {
     if (signedIn && authUser && dataStatus === 'ready' && unsyncedCount > 0) {
@@ -280,8 +201,6 @@ function AppShell() {
     }
   }, [signedIn, authUser, dataStatus, unsyncedCount, db, flushData]);
 
-  // Gate: session still restoring, or first profile fetch in flight (prevents
-  // a returning onboarded user from flashing the onboarding screen).
   const waitingForProfile =
     signedIn && profile === null && (dataStatus === 'idle' || dataStatus === 'loading');
 
@@ -311,7 +230,6 @@ function AppShell() {
         <Stack.Protected guard={signedIn && onboardingCompleted}>
           <Stack.Screen name="(tabs)" />
           <Stack.Screen name="accounts" />
-          <Stack.Screen name="analytics" />
         </Stack.Protected>
       </Stack>
     </>
@@ -330,7 +248,7 @@ const styles = StyleSheet.create({
   },
   dbErrorTitle: {
     fontSize: 18,
-    fontWeight: '700',
+    fontWeight: '600',
   },
   dbErrorText: {
     fontSize: 14,
