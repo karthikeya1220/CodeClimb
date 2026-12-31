@@ -1,19 +1,18 @@
 import type { BottomTabBarProps } from 'expo-router/tabs';
 import type { ReactNode } from 'react';
-import { Pressable, StyleSheet, View } from 'react-native';
+import { StyleSheet, View } from 'react-native';
 
+import { PressableScale } from './pressable-scale';
 import { GlassSurface } from './surface';
-import { ThemedText } from './themed-text';
 
-import { Radius } from '@/constants/theme';
-import { useTheme } from '@/hooks/use-theme';
+import { Radius, Shadow } from '@/constants/theme';
+import { useColorSchemePreference, useTheme } from '@/hooks/use-theme';
 
 /**
- * Floating glass tab bar.
- *
- * A single translucent capsule sits above the safe area so content scrolls
- * beneath it, exactly like the system tab bar. Selection is expressed with
- * weight, contrast and a soft halo — no colour, no badges, no dividers.
+ * Reference-accurate floating pill tab bar:
+ * - Soft rounded capsule with layered shadow (no heavy border).
+ * - Active tab lives inside a crisp 42px circular disc (royal blue in light
+ *   mode, warm white in dark mode — exact match to the reference UI!).
  */
 export function GlassTabBar({
   state,
@@ -22,12 +21,10 @@ export function GlassTabBar({
   navigateToTab,
   insets,
 }: BottomTabBarProps) {
-  const theme = useTheme();
-
   return (
     <View
       pointerEvents="box-none"
-      style={[styles.wrap, { bottom: Math.max(insets.bottom, 8) + 8 }]}
+      style={[styles.wrap, { bottom: Math.max(insets.bottom, 10) + 6 }]}
     >
       <GlassSurface radius={Radius.sheet} floating style={styles.bar}>
         <View style={styles.row} accessibilityRole="tablist">
@@ -40,15 +37,14 @@ export function GlassTabBar({
 
             const rawLabel = options.tabBarLabel;
             const label = typeof rawLabel === 'string' ? rawLabel : (options.title ?? route.name);
-            const color = focused ? theme.text : theme.textMuted;
-            const icon = options.tabBarIcon?.({ focused, color, size: 22 });
+            const icon = options.tabBarIcon;
 
             return (
               <TabButton
                 key={route.key}
                 focused={focused}
                 label={label}
-                icon={icon}
+                renderIcon={icon}
                 onPress={() => {
                   const event = emitter.emit({
                     type: 'tabPress',
@@ -71,46 +67,52 @@ export function GlassTabBar({
 function TabButton({
   focused,
   label,
-  icon,
+  renderIcon,
   onPress,
 }: {
   focused: boolean;
   label: string;
-  icon?: ReactNode;
+  renderIcon?: (props: { focused: boolean; color: string; size: number }) => ReactNode;
   onPress: () => void;
 }) {
   const theme = useTheme();
+  const isDark = useColorSchemePreference() === 'dark';
+
+  const activeBg = isDark ? theme.backgroundElement : theme.accentBlue;
+  const activeColor = isDark ? theme.text : '#FFFFFF';
+  const inactiveColor = theme.strong;
 
   return (
-    <Pressable
+    <PressableScale
       onPress={onPress}
+      pressedScale={0.92}
+      containerStyle={styles.tabSlot}
       accessibilityRole="tab"
       accessibilityState={{ selected: focused }}
       accessibilityLabel={label}
-      style={({ pressed }) => [styles.button, pressed && styles.pressed]}
+      style={styles.button}
     >
-      <View style={[styles.halo, focused && { backgroundColor: theme.accentMuted }]}>{icon}</View>
-      <ThemedText
-        variant="label"
-        style={{
-          color: focused ? theme.text : theme.textMuted,
-          fontWeight: focused ? '600' : '500',
-          fontSize: 11,
-          letterSpacing: -0.1,
-        }}
-        numberOfLines={1}
+      <View
+        style={[
+          styles.disc,
+          focused && [{ backgroundColor: activeBg }, isDark ? Shadow.circleDark : Shadow.circle],
+        ]}
       >
-        {label}
-      </ThemedText>
-    </Pressable>
+        {renderIcon?.({
+          focused,
+          color: focused ? activeColor : inactiveColor,
+          size: 20,
+        })}
+      </View>
+    </PressableScale>
   );
 }
 
 const styles = StyleSheet.create({
   wrap: {
     position: 'absolute',
-    left: 14,
-    right: 14,
+    left: 20,
+    right: 20,
   },
   bar: {
     borderRadius: Radius.sheet,
@@ -119,26 +121,25 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    paddingHorizontal: 8,
+    paddingHorizontal: 10,
     paddingVertical: 8,
-    minHeight: 58,
+    minHeight: 60,
   },
-  button: {
+  tabSlot: {
     flex: 1,
     alignItems: 'center',
-    justifyContent: 'center',
-    gap: 3,
-    paddingVertical: 4,
-    minHeight: 46,
   },
-  halo: {
-    width: 46,
-    height: 27,
-    borderRadius: Radius.pill,
+  button: {
     alignItems: 'center',
     justifyContent: 'center',
+    minWidth: 44,
+    minHeight: 44,
   },
-  pressed: {
-    opacity: 0.6,
+  disc: {
+    width: 44,
+    height: 44,
+    borderRadius: 22,
+    alignItems: 'center',
+    justifyContent: 'center',
   },
 });

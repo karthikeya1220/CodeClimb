@@ -1,13 +1,7 @@
 import { useState, type ReactNode } from 'react';
-import {
-  ActivityIndicator,
-  Pressable,
-  StyleSheet,
-  TextInput,
-  View,
-  type TextInputProps,
-} from 'react-native';
+import { ActivityIndicator, StyleSheet, TextInput, View, type TextInputProps } from 'react-native';
 
+import { PressableScale } from './pressable-scale';
 import { ThemedText } from './themed-text';
 
 import { Hairline, Radius, Spacing, withAlpha } from '@/constants/theme';
@@ -112,24 +106,24 @@ export function PrimaryButton({
         : 'transparent';
 
   return (
-    <Pressable
+    <PressableScale
       onPress={onPress}
       disabled={inactive}
+      pressedScale={0.97}
       accessibilityLabel={accessibilityLabel ?? label}
       accessibilityRole="button"
       accessibilityState={{ disabled: inactive, busy }}
-      style={({ pressed }) => [
+      style={[
         styles.button,
         { backgroundColor: background, borderColor },
         inactive && styles.buttonDisabled,
-        pressed && !inactive && styles.pressed,
       ]}
     >
       {busy ? <ActivityIndicator color={foreground} size="small" /> : null}
       <ThemedText variant="heading" style={{ color: foreground }}>
         {label}
       </ThemedText>
-    </Pressable>
+    </PressableScale>
   );
 }
 
@@ -170,9 +164,5 @@ const styles = StyleSheet.create({
   },
   buttonDisabled: {
     opacity: 0.4,
-  },
-  pressed: {
-    opacity: 0.78,
-    transform: [{ scale: 0.99 }],
   },
 });

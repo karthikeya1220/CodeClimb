@@ -116,7 +116,7 @@ export function LeetCodeCard({ compact = false }: { compact?: boolean }) {
             styles.notice,
             {
               backgroundColor: withAlpha(theme.warning, 0.08),
-              borderLeftColor: theme.warning,
+              borderColor: withAlpha(theme.warning, 0.25),
             },
           ]}
           accessibilityRole="alert"
@@ -231,10 +231,10 @@ const styles = StyleSheet.create({
     gap: Spacing.two,
   },
   notice: {
-    borderLeftWidth: 2,
-    borderRadius: Radius.xs,
-    paddingVertical: 8,
-    paddingHorizontal: 10,
+    borderWidth: StyleSheet.hairlineWidth,
+    borderRadius: Radius.sm,
+    paddingVertical: 9,
+    paddingHorizontal: 12,
   },
   statsGrid: {
     flexDirection: 'row',

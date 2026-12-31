@@ -1,6 +1,7 @@
 import type { ReactNode } from 'react';
-import { Pressable, StyleSheet, View } from 'react-native';
+import { StyleSheet, View } from 'react-native';
 
+import { PressableScale } from './pressable-scale';
 import { ThemedText } from './themed-text';
 
 import { Hairline, Radius, Shadow, Spacing } from '@/constants/theme';
@@ -32,21 +33,22 @@ export function FilterChip({
   const theme = useTheme();
 
   return (
-    <Pressable
+    <PressableScale
       onPress={onPress}
+      pressedScale={0.95}
       accessibilityLabel={accessibilityLabel ?? label}
       accessibilityRole="button"
       accessibilityState={{ selected }}
-      style={({ pressed }) => [
+      style={[
         styles.chip,
         selected
           ? {
               backgroundColor: theme.backgroundElement,
               borderColor: theme.borderStrong,
+              borderTopColor: theme.glassHighlight,
               ...Shadow.soft,
             }
           : { backgroundColor: theme.backgroundSecondary, borderColor: 'transparent' },
-        pressed && styles.pressed,
       ]}
     >
       {dot ? <View style={[styles.dot, { backgroundColor: dot }]} /> : null}
@@ -58,7 +60,7 @@ export function FilterChip({
       >
         {label}
       </ThemedText>
-    </Pressable>
+    </PressableScale>
   );
 }
 
@@ -76,8 +78,5 @@ const styles = StyleSheet.create({
     width: 7,
     height: 7,
     borderRadius: 4,
-  },
-  pressed: {
-    opacity: 0.62,
   },
 });
