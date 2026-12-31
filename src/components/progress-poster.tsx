@@ -96,9 +96,15 @@ export function ProgressPoster({
       {/* Difficulty ratio bar */}
       <View style={[styles.sectionCard, { backgroundColor: card }]}>
         <View style={styles.barTrack}>
-          <View style={[styles.barSeg, { flex: Math.max(0.05, easy / total), backgroundColor: easyC }]} />
-          <View style={[styles.barSeg, { flex: Math.max(0.05, medium / total), backgroundColor: medC }]} />
-          <View style={[styles.barSeg, { flex: Math.max(0.05, hard / total), backgroundColor: hardC }]} />
+          <View
+            style={[styles.barSeg, { flex: Math.max(0.05, easy / total), backgroundColor: easyC }]}
+          />
+          <View
+            style={[styles.barSeg, { flex: Math.max(0.05, medium / total), backgroundColor: medC }]}
+          />
+          <View
+            style={[styles.barSeg, { flex: Math.max(0.05, hard / total), backgroundColor: hardC }]}
+          />
         </View>
         <View style={styles.diffLegend}>
           <Text style={[styles.diffText, { color: easyC }]}>Easy {easy}</Text>
@@ -113,7 +119,9 @@ export function ProgressPoster({
         <View style={styles.heatRow}>
           {series.slice(-14).map((p) => {
             const idx = p.uniqueSolved <= 0 ? 0 : Math.min(4, p.uniqueSolved);
-            return <View key={p.dateKey} style={[styles.heatCell, { backgroundColor: heat[idx] }]} />;
+            return (
+              <View key={p.dateKey} style={[styles.heatCell, { backgroundColor: heat[idx] }]} />
+            );
           })}
         </View>
       </View>
@@ -134,7 +142,9 @@ export function ProgressPoster({
         </View>
       ) : null}
 
-      <Text style={[styles.footer, { color: muted }]}>Tracked locally · codeclimb.app</Text>
+      <Text style={[styles.footer, { color: muted }]}>
+        Tracked locally · github.com/karthikeya1220/CodeClimb
+      </Text>
     </View>
   );
 }

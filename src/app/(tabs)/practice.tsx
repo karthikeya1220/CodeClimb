@@ -205,10 +205,7 @@ export default function PracticeScreen() {
               ? `${solvedToday} of ${daily.dailyGoal} solved today`
               : `Daily goal · ${daily.dailyGoal} problems`}
           </ThemedText>
-          <ThemedText
-            variant="small"
-            style={{ color: goalMet ? theme.success : theme.muted }}
-          >
+          <ThemedText variant="small" style={{ color: goalMet ? theme.success : theme.muted }}>
             {goalMet ? 'Goal met' : solvedToday !== null ? 'LeetCode feed' : 'Sync to track'}
           </ThemedText>
         </View>
@@ -269,10 +266,7 @@ function TodayMode({
   return (
     <View style={styles.modeStack}>
       {heroRec ? (
-        <HeroRecommendationCard
-          recommendation={heroRec}
-          onDismiss={() => onDismiss(heroRec.id)}
-        />
+        <HeroRecommendationCard recommendation={heroRec} onDismiss={() => onDismiss(heroRec.id)} />
       ) : (
         <Card>
           <EmptyState
@@ -897,10 +891,7 @@ function LibraryMode({ lcSnapshot }: { lcSnapshot: LeetCodeSnapshot | null }) {
 
       {/* Scoped Search + Smooth Catalog */}
       <View style={styles.section}>
-        <SectionHeader
-          title="Catalog"
-          subtitle={`Curated local set · ${filtered.length} shown`}
-        />
+        <SectionHeader title="Catalog" subtitle={`Curated local set · ${filtered.length} shown`} />
 
         <View style={[styles.searchBar, { backgroundColor: theme.backgroundElement }]}>
           <Search size={16} color={theme.muted} strokeWidth={1.75} />

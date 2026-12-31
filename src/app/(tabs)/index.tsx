@@ -388,9 +388,7 @@ export default function HomeScreen() {
                 hapticImpact();
                 router.push({
                   pathname: '/focus',
-                  params: nextRecommendation
-                    ? { title: nextRecommendation.title }
-                    : undefined,
+                  params: nextRecommendation ? { title: nextRecommendation.title } : undefined,
                 });
               }}
               accessibilityLabel="Start Focus Mode"
@@ -541,7 +539,10 @@ export default function HomeScreen() {
               <View style={styles.statTile}>
                 {activity.hasSubmissionData ? (
                   <RollingNumber
-                    value={Math.max(activity.currentStreakDays ?? 0, streakProtection.protectedStreak)}
+                    value={Math.max(
+                      activity.currentStreakDays ?? 0,
+                      streakProtection.protectedStreak,
+                    )}
                     suffix="d"
                     variant="metric"
                   />
@@ -555,7 +556,10 @@ export default function HomeScreen() {
                   {streakProtection.availableFreezes > 0 ? (
                     <View style={styles.freezePill}>
                       <Shield size={9} color={theme.accentBlue} strokeWidth={2.2} />
-                      <ThemedText variant="eyebrow" style={{ color: theme.accentBlue, fontSize: 9 }}>
+                      <ThemedText
+                        variant="eyebrow"
+                        style={{ color: theme.accentBlue, fontSize: 9 }}
+                      >
                         {streakProtection.availableFreezes}
                       </ThemedText>
                     </View>

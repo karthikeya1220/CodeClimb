@@ -157,7 +157,11 @@ export default function WelcomeScreen() {
         <View style={[styles.lowerBand, { paddingBottom: Math.max(insets.bottom, 24) + 20 }]}>
           <Animated.View style={[styles.lowerInner, bodyAnimStyle]}>
             {/* Sculpted product preview artifact */}
-            <View style={styles.previewCard} accessible={false} importantForAccessibility="no-hide-descendants">
+            <View
+              style={styles.previewCard}
+              accessible={false}
+              importantForAccessibility="no-hide-descendants"
+            >
               <View style={styles.previewTop}>
                 <View style={styles.previewDonutWrap}>
                   <Svg width={46} height={46}>
@@ -214,10 +218,7 @@ export default function WelcomeScreen() {
             {/* Restrained 3-point product promise */}
             <View style={styles.pillars}>
               {PILLARS.map((item, idx) => (
-                <View
-                  key={item.title}
-                  style={[styles.pillarRow, idx > 0 && styles.pillarDivider]}
-                >
+                <View key={item.title} style={[styles.pillarRow, idx > 0 && styles.pillarDivider]}>
                   <View style={styles.pillarDot} />
                   <View style={styles.pillarText}>
                     <Text style={styles.pillarTitle}>{item.title}</Text>

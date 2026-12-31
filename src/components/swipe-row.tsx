@@ -69,7 +69,9 @@ export function SwipeRow({
       } else if (tx.get() <= -THRESHOLD && onSwipeLeft) {
         scheduleOnRN(handleLeft);
       }
-      tx.set(withSpring(0, { duration: 320, dampingRatio: 0.82, reduceMotion: ReduceMotion.System }));
+      tx.set(
+        withSpring(0, { duration: 320, dampingRatio: 0.82, reduceMotion: ReduceMotion.System }),
+      );
     });
 
   const fgStyle = useAnimatedStyle(() => ({

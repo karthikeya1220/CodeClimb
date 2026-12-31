@@ -136,7 +136,12 @@ export function AuthShell({ title, topAction, children }: AuthShellProps) {
           {/* Organic curved transition wave with subtle ambient micro-parallax */}
           <View style={styles.waveWrap} pointerEvents="none">
             <Animated.View style={[styles.waveInner, waveAnimatedStyle]}>
-              <Svg width="100%" height={WAVE_HEIGHT} viewBox="0 0 390 84" preserveAspectRatio="none">
+              <Svg
+                width="100%"
+                height={WAVE_HEIGHT}
+                viewBox="0 0 390 84"
+                preserveAspectRatio="none"
+              >
                 <Path
                   d="M0,0 L390,0 L390,4 C362,24 330,42 290,44 C250,46 226,78 184,78 C136,78 114,44 70,42 C40,40 18,30 0,20 Z"
                   fill="#FFFFFF"

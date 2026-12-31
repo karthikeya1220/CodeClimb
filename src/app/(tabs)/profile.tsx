@@ -100,18 +100,8 @@ function formatSyncAge(iso: string | undefined, fromCache: boolean): string {
  * Concentric icon well (`better-ui`: outerRadius 10px, 32x32 frame, consistent 1.75 stroke)
  * so every settings row shares a calm, disciplined vertical rhythm.
  */
-function IconWell({
-  children,
-  tint,
-  bg,
-}: {
-  children: ReactNode;
-  tint?: string;
-  bg: string;
-}) {
-  return (
-    <View style={[styles.iconWell, { backgroundColor: tint ?? bg }]}>{children}</View>
-  );
+function IconWell({ children, tint, bg }: { children: ReactNode; tint?: string; bg: string }) {
+  return <View style={[styles.iconWell, { backgroundColor: tint ?? bg }]}>{children}</View>;
 }
 
 export default function ProfileScreen() {
@@ -217,10 +207,11 @@ export default function ProfileScreen() {
 
   const solvedTotal = lcSnapshot?.solved.total ?? null;
   const milestoneRatio =
-    solvedTotal !== null ? Math.min(1, Math.max(0, solvedTotal / Math.max(1, currentMilestone))) : 0;
+    solvedTotal !== null
+      ? Math.min(1, Math.max(0, solvedTotal / Math.max(1, currentMilestone)))
+      : 0;
   const ringOffset = RING_CIRC * (1 - milestoneRatio);
-  const remainingToGoal =
-    solvedTotal !== null ? Math.max(0, currentMilestone - solvedTotal) : null;
+  const remainingToGoal = solvedTotal !== null ? Math.max(0, currentMilestone - solvedTotal) : null;
 
   const openEditor = () => {
     hapticTick();
@@ -346,7 +337,11 @@ export default function ProfileScreen() {
                   cx={AVATAR_SIZE / 2}
                   cy={AVATAR_SIZE / 2}
                   r={RING_RADIUS}
-                  stroke={solvedTotal !== null && solvedTotal >= currentMilestone ? theme.success : theme.accentBlue}
+                  stroke={
+                    solvedTotal !== null && solvedTotal >= currentMilestone
+                      ? theme.success
+                      : theme.accentBlue
+                  }
                   strokeWidth={RING_STROKE}
                   strokeLinecap="round"
                   strokeDasharray={`${RING_CIRC} ${RING_CIRC}`}

@@ -19,6 +19,12 @@
     "production": {
       "environment": "production",
       "autoIncrement": false
+    },
+    "release": {
+      "extends": "production",
+      "android": {
+        "buildType": "apk"
+      }
     }
   },
   "submit": {

@@ -129,10 +129,37 @@ with u as (
 )
 select 'A6_cross_user_profile_update_rows' as check, count(*)::int as n from u;
 
+-- Alice cannot INSERT or DELETE Bob's profile.
+savepoint x_a_prof_ins;
+insert into public.profiles (id, display_name, daily_goal, onboarding_completed)
+values ('22222222-2222-2222-2222-222222222222', 'EvilBob', 5, true);
+rollback to savepoint x_a_prof_ins;
+
+with d as (
+  delete from public.profiles
+   where id = '22222222-2222-2222-2222-222222222222'
+  returning 1
+)
+select 'A8_cross_user_profile_delete_rows' as check, count(*)::int as n from d;
+
 -- Alice's own goals row writes fine.
 insert into public.user_goals (user_id, platform, goal_type, target_value)
 values ('11111111-1111-1111-1111-111111111111', 'leetcode', 'solved_count', 500);
 select 'A7_own_goal_count' as check, count(*)::int as n from public.user_goals;
+
+-- Alice cannot INSERT a goal row for Bob.
+savepoint x_a_goal_ins;
+insert into public.user_goals (user_id, platform, goal_type, target_value)
+values ('22222222-2222-2222-2222-222222222222', 'leetcode', 'solved_count', 999);
+rollback to savepoint x_a_goal_ins;
+
+-- Alice cannot UPDATE Bob's goal row.
+with u as (
+  update public.user_goals set target_value = 9999
+   where user_id = '22222222-2222-2222-2222-222222222222'
+  returning 1
+)
+select 'A9_cross_user_goal_update_rows' as check, count(*)::int as n from u;
 
 commit;
 
@@ -170,7 +197,53 @@ with d as (
 )
 select 'B6_cross_user_goal_delete_rows' as check, count(*)::int as n from d;
 
+-- Bob cannot INSERT or DELETE Alice's profile.
+savepoint x_b_prof_ins;
+insert into public.profiles (id, display_name, daily_goal, onboarding_completed)
+values ('11111111-1111-1111-1111-111111111111', 'EvilAlice', 5, true);
+rollback to savepoint x_b_prof_ins;
+
+with d as (
+  delete from public.profiles
+   where id = '11111111-1111-1111-1111-111111111111'
+  returning 1
+)
+select 'B7_cross_user_profile_delete_rows' as check, count(*)::int as n from d;
+
+-- Bob cannot INSERT or UPDATE Alice's goal row.
+savepoint x_b_goal_ins;
+insert into public.user_goals (user_id, platform, goal_type, target_value)
+values ('11111111-1111-1111-1111-111111111111', 'leetcode', 'solved_count', 1);
+rollback to savepoint x_b_goal_ins;
+
+with u as (
+  update public.user_goals set target_value = 1
+   where user_id = '11111111-1111-1111-1111-111111111111'
+  returning 1
+)
+select 'B8_cross_user_goal_update_rows' as check, count(*)::int as n from u;
+
+-- Bob's own goal INSERT/UPDATE still works cleanly.
+insert into public.user_goals (user_id, platform, goal_type, target_value)
+values ('22222222-2222-2222-2222-222222222222', 'leetcode', 'solved_count', 250);
+update public.user_goals set target_value = 300
+ where user_id = '22222222-2222-2222-2222-222222222222' and platform = 'leetcode';
+select 'B9_own_goal_updated' as check, count(*)::int as n
+  from public.user_goals
+ where user_id = '22222222-2222-2222-2222-222222222222' and target_value = 300;
+
 commit;
+
+-- Verify Alice's records remain completely intact after Bob's blocked attempts.
+select 'POST_alice_profile_intact' as check, count(*)::int as n
+  from public.profiles
+ where id = '11111111-1111-1111-1111-111111111111' and display_name = 'Alice';
+select 'POST_alice_goal_intact' as check, count(*)::int as n
+  from public.user_goals
+ where user_id = '11111111-1111-1111-1111-111111111111' and target_value = 500;
+select 'POST_bob_profile_intact' as check, count(*)::int as n
+  from public.profiles
+ where id = '22222222-2222-2222-2222-222222222222' and display_name = 'Bob';
 
 -- --------------------------------- verification guard: clients can't self-verify
 begin;

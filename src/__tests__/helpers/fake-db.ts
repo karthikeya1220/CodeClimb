@@ -300,8 +300,16 @@ export function createFakeDb(): FakeDb {
       }
 
       if (sql.includes('UPDATE upsolve_items SET due_date = ?, review_round = ?')) {
-        const [dueDate, reviewRound, easeFactor, intervalDays, repetitions, lastReviewedAt, id, userId] =
-          params as [string, number, number, number, number, string, number, string];
+        const [
+          dueDate,
+          reviewRound,
+          easeFactor,
+          intervalDays,
+          repetitions,
+          lastReviewedAt,
+          id,
+          userId,
+        ] = params as [string, number, number, number, number, string, number, string];
         const row = upsolve.find((item) => item.id === id && item.user_id === userId);
         if (row) {
           row.due_date = dueDate;

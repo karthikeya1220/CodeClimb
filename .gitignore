@@ -46,3 +46,9 @@ example
 
 # Supabase CLI temp metadata
 supabase/.temp
+
+# Launch video build & Hyperframes scratch output
+brag-output/
+
+# Local design hook cache
+.impeccable/

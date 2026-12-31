@@ -105,8 +105,7 @@ export function GlassTabBar({
               }
 
               const rawLabel = options.tabBarLabel;
-              const label =
-                typeof rawLabel === 'string' ? rawLabel : (options.title ?? route.name);
+              const label = typeof rawLabel === 'string' ? rawLabel : (options.title ?? route.name);
               const icon = options.tabBarIcon;
 
               return (
@@ -168,13 +167,7 @@ function TabButton({
   const isDark = useColorSchemePreference() === 'dark';
 
   // High-contrast pairs meeting WCAG 2.2 AA in Light, Dark, and OLED Midnight
-  const color = focused
-    ? isDark
-      ? '#121210'
-      : '#FFFFFF'
-    : isDark
-      ? '#B4B3AB'
-      : '#4F4E49';
+  const color = focused ? (isDark ? '#121210' : '#FFFFFF') : isDark ? '#B4B3AB' : '#4F4E49';
 
   return (
     <Pressable

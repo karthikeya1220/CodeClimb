@@ -1,13 +1,6 @@
 import { router, useLocalSearchParams } from 'expo-router';
 import { useSQLiteContext } from 'expo-sqlite';
-import {
-  CheckCircle2,
-  ChevronLeft,
-  Flag,
-  Pause,
-  Play,
-  RotateCcw,
-} from 'lucide-react-native';
+import { CheckCircle2, ChevronLeft, Flag, Pause, Play, RotateCcw } from 'lucide-react-native';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Pressable, ScrollView, StyleSheet, TextInput, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -56,8 +49,7 @@ export default function FocusModeScreen() {
   const insets = useSafeAreaInsets();
   const userId = useAuthStore((s) => s.user?.id ?? 'guest');
 
-  const initialMinutes =
-    params.minutes === '45' || params.minutes === '90' ? params.minutes : '25';
+  const initialMinutes = params.minutes === '45' || params.minutes === '90' ? params.minutes : '25';
   const [title, setTitle] = useState(params.title ? String(params.title) : '');
   const [difficulty] = useState<Difficulty>(
     params.difficulty === 'easy' || params.difficulty === 'hard' ? params.difficulty : 'medium',
@@ -164,7 +156,10 @@ export default function FocusModeScreen() {
       <ScrollView
         contentContainerStyle={[
           styles.content,
-          { paddingTop: Math.max(insets.top, 16) + 8, paddingBottom: Math.max(insets.bottom, 20) + 24 },
+          {
+            paddingTop: Math.max(insets.top, 16) + 8,
+            paddingBottom: Math.max(insets.bottom, 20) + 24,
+          },
         ]}
         keyboardShouldPersistTaps="handled"
         showsVerticalScrollIndicator={false}
@@ -324,7 +319,10 @@ export default function FocusModeScreen() {
             {laps.map((lap, idx) => (
               <View
                 key={`${lap.atSeconds}-${idx}`}
-                style={[styles.lapRow, idx > 0 && { borderTopWidth: 1, borderTopColor: theme.track }]}
+                style={[
+                  styles.lapRow,
+                  idx > 0 && { borderTopWidth: 1, borderTopColor: theme.track },
+                ]}
               >
                 <ThemedText variant="small">{lap.label}</ThemedText>
                 <ThemedText variant="small" themeColor="textMuted" style={styles.tabular}>
