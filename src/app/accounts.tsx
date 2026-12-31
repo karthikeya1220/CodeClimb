@@ -1,19 +1,21 @@
 import { router } from 'expo-router';
 import { useSQLiteContext } from 'expo-sqlite';
+import { Check, Pencil, Trash2, X } from 'lucide-react-native';
 import { useState } from 'react';
 import { Pressable, StyleSheet, View } from 'react-native';
-import { Check, Pencil, Trash2, X } from 'lucide-react-native';
 
+import { CircleButton } from '@/components/circle-button';
 import { FormField, PrimaryButton } from '@/components/form-fields';
 import { PlatformBadge } from '@/components/platform-badge';
 import { ScreenContainer } from '@/components/screen-container';
 import { SectionHeader } from '@/components/section-header';
-import { ErrorState, LoadingState } from '@/components/states';
+import { ErrorState, LoadingState, Notice } from '@/components/states';
 import { Card } from '@/components/surface';
 import { ThemedText } from '@/components/themed-text';
 import { Radius, Spacing, withAlpha } from '@/constants/theme';
 import { useTheme } from '@/hooks/use-theme';
 import { validateUsername } from '@/lib/validation';
+import { normalizeLeetCodeUsername } from '@/platforms/leetcode/normalize';
 import { useAuthStore } from '@/store/auth';
 import { useDataStore } from '@/store/data';
 import { useLeetCodeStore } from '@/store/leetcode';
@@ -37,6 +39,8 @@ export default function AccountsScreen() {
   const load = useDataStore((state) => state.load);
   const saveAccount = useDataStore((state) => state.saveAccount);
   const disconnectAccount = useDataStore((state) => state.disconnectAccount);
+
+  const lcSnapshot = useLeetCodeStore((state) => state.snapshot);
   const clearLeetCodeCache = useLeetCodeStore((state) => state.clearCache);
 
   const [editing, setEditing] = useState(false);
@@ -44,6 +48,7 @@ export default function AccountsScreen() {
   const [username, setUsername] = useState('');
   const [fieldError, setFieldError] = useState<string | null>(null);
   const [formError, setFormError] = useState<string | null>(null);
+  const [bannerMsg, setBannerMsg] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [confirmDelete, setConfirmDelete] = useState(false);
 
@@ -53,6 +58,7 @@ export default function AccountsScreen() {
     setUsername('');
     setFieldError(null);
     setFormError(null);
+    setBannerMsg(null);
   };
 
   const startEdit = (account: PlatformAccount) => {
@@ -61,6 +67,7 @@ export default function AccountsScreen() {
     setUsername(account.username);
     setFieldError(null);
     setFormError(null);
+    setBannerMsg(null);
   };
 
   const cancelEdit = () => {
@@ -89,6 +96,7 @@ export default function AccountsScreen() {
         username: check.value,
       });
       cancelEdit();
+      setBannerMsg(`Saved @${check.value}. Return to Home or Profile to sync stats.`);
     } catch (cause) {
       setFormError(cause instanceof Error ? cause.message : 'Could not save the username.');
     } finally {
@@ -106,6 +114,7 @@ export default function AccountsScreen() {
       await disconnectAccount(db, authUser.id, account.id);
       await clearLeetCodeCache(db, authUser.id, account.username);
       setConfirmDelete(false);
+      setBannerMsg(`Disconnected @${account.username} and cleared local cached stats.`);
     } catch (cause) {
       setFormError(cause instanceof Error ? cause.message : 'Could not disconnect the account.');
     } finally {
@@ -113,36 +122,39 @@ export default function AccountsScreen() {
     }
   };
 
+  const hasPreview =
+    lcAccount !== null &&
+    lcSnapshot !== null &&
+    lcSnapshot.usernameKey === normalizeLeetCodeUsername(lcAccount.username);
+
   return (
     <ScreenContainer
       title="LeetCode account"
       subtitle={fromCache ? 'Offline — showing saved link' : 'Manage your connected username'}
       trailing={
-        <Pressable
+        <CircleButton
+          size={38}
           onPress={() => router.back()}
           accessibilityLabel="Close account settings"
-          accessibilityRole="button"
-          style={({ pressed }) => [
-            styles.closeButton,
-            { backgroundColor: theme.backgroundElement, borderColor: theme.border },
-            pressed && styles.pressed,
-          ]}
         >
-          <X size={16} color={theme.textSecondary} strokeWidth={1.75} />
-        </Pressable>
+          <X size={16} color={theme.strong} strokeWidth={1.75} />
+        </CircleButton>
       }
     >
       {unsyncedCount > 0 ? (
-        <View
-          style={[
-            styles.banner,
-            { backgroundColor: withAlpha(theme.warning, 0.1), borderColor: theme.warning },
-          ]}
-        >
-          <ThemedText variant="small" style={{ color: theme.warning }}>
+        <Notice tone="warning">
+          <ThemedText variant="small" themeColor="warning">
             {unsyncedCount} change{unsyncedCount === 1 ? '' : 's'} waiting to sync
           </ThemedText>
-        </View>
+        </Notice>
+      ) : null}
+
+      {bannerMsg ? (
+        <Notice tone="success">
+          <ThemedText variant="small" style={{ color: theme.success }}>
+            {bannerMsg}
+          </ThemedText>
+        </Notice>
       ) : null}
 
       {editing ? (
@@ -192,70 +204,114 @@ export default function AccountsScreen() {
             }}
           />
         ) : !lcAccount ? (
-          <ThemedText variant="small" themeColor="textMuted">
+          <ThemedText variant="small" themeColor="muted">
             No LeetCode username linked yet.
           </ThemedText>
         ) : (
-          <Card style={styles.accountRow}>
-            <PlatformBadge platform="leetcode" size="sm" />
-            <View style={styles.accountMeta}>
-              <ThemedText variant="heading">@{lcAccount.username}</ThemedText>
-              <View style={styles.statusRow}>
-                <View
-                  style={[
-                    styles.statusDot,
-                    {
-                      backgroundColor:
-                        STATUS_COPY[lcAccount.verificationStatus].tone === 'good'
-                          ? theme.success
-                          : STATUS_COPY[lcAccount.verificationStatus].tone === 'bad'
-                            ? theme.danger
-                            : theme.textMuted,
-                    },
-                  ]}
-                />
-                <ThemedText variant="small" themeColor="textMuted">
-                  {STATUS_COPY[lcAccount.verificationStatus].label}
-                </ThemedText>
-              </View>
-            </View>
-            <View style={styles.accountActions}>
-              <IconButton
-                label="Edit LeetCode username"
-                icon={<Pencil size={14} color={theme.textSecondary} strokeWidth={1.75} />}
-                onPress={() => startEdit(lcAccount)}
-                disabled={busy}
-              />
-              {confirmDelete ? (
-                <View style={styles.confirmRow}>
-                  <IconButton
-                    label="Confirm disconnect"
-                    icon={<Check size={14} color={theme.danger} strokeWidth={2} />}
-                    onPress={() => void disconnect(lcAccount)}
-                    disabled={busy}
-                    danger
+          <>
+            <Card style={styles.accountRow}>
+              <PlatformBadge platform="leetcode" size="sm" />
+              <View style={styles.accountMeta}>
+                <ThemedText variant="heading">@{lcAccount.username}</ThemedText>
+                <View style={styles.statusRow}>
+                  <View
+                    style={[
+                      styles.statusDot,
+                      {
+                        backgroundColor:
+                          STATUS_COPY[lcAccount.verificationStatus].tone === 'good'
+                            ? theme.success
+                            : STATUS_COPY[lcAccount.verificationStatus].tone === 'bad'
+                              ? theme.danger
+                              : theme.muted,
+                      },
+                    ]}
                   />
-                  <IconButton
-                    label="Cancel disconnect"
-                    icon={<X size={14} color={theme.textSecondary} strokeWidth={2} />}
-                    onPress={() => setConfirmDelete(false)}
-                    disabled={busy}
-                  />
+                  <ThemedText variant="small" themeColor="muted">
+                    {STATUS_COPY[lcAccount.verificationStatus].label}
+                  </ThemedText>
                 </View>
-              ) : (
+              </View>
+              <View style={styles.accountActions}>
                 <IconButton
-                  label="Disconnect LeetCode account"
-                  icon={<Trash2 size={14} color={theme.textSecondary} strokeWidth={1.75} />}
-                  onPress={() => setConfirmDelete(true)}
+                  label="Edit LeetCode username"
+                  icon={<Pencil size={14} color={theme.strong} strokeWidth={1.75} />}
+                  onPress={() => startEdit(lcAccount)}
                   disabled={busy}
                 />
-              )}
-            </View>
-          </Card>
+                {!confirmDelete ? (
+                  <IconButton
+                    label="Disconnect LeetCode account"
+                    icon={<Trash2 size={14} color={theme.strong} strokeWidth={1.75} />}
+                    onPress={() => setConfirmDelete(true)}
+                    disabled={busy}
+                  />
+                ) : null}
+              </View>
+            </Card>
+
+            {confirmDelete ? (
+              <Notice tone="error">
+                <ThemedText variant="small" themeColor="danger">
+                  Disconnect @{lcAccount.username}? This clears the local LeetCode cache for this
+                  handle on this device.
+                </ThemedText>
+                <View style={styles.confirmButtons}>
+                  <Pressable
+                    onPress={() => void disconnect(lcAccount)}
+                    disabled={busy}
+                    accessibilityRole="button"
+                    style={({ pressed }) => [
+                      styles.confirmBtn,
+                      { backgroundColor: theme.danger },
+                      pressed && styles.pressed,
+                    ]}
+                  >
+                    <Check size={13} color="#FFFFFF" strokeWidth={2.5} />
+                    <ThemedText variant="smallBold" style={{ color: '#FFFFFF' }}>
+                      Disconnect
+                    </ThemedText>
+                  </Pressable>
+                  <Pressable
+                    onPress={() => setConfirmDelete(false)}
+                    disabled={busy}
+                    accessibilityRole="button"
+                    style={({ pressed }) => [
+                      styles.confirmBtn,
+                      { backgroundColor: theme.track },
+                      pressed && styles.pressed,
+                    ]}
+                  >
+                    <ThemedText variant="smallBold" themeColor="textSecondary">
+                      Cancel
+                    </ThemedText>
+                  </Pressable>
+                </View>
+              </Notice>
+            ) : null}
+
+            {hasPreview ? (
+              <Card style={styles.previewCard}>
+                <View style={styles.previewHeader}>
+                  <ThemedText variant="heading">Handle found</ThemedText>
+                  <ThemedText variant="eyebrow" themeColor="muted">
+                    Ownership unverified
+                  </ThemedText>
+                </View>
+                <ThemedText variant="small" themeColor="muted">
+                  {lcSnapshot.solved.total} solved · E {lcSnapshot.solved.easy} · M{' '}
+                  {lcSnapshot.solved.medium} · H {lcSnapshot.solved.hard}
+                  {lcSnapshot.profileRanking !== null
+                    ? ` · Rank #${lcSnapshot.profileRanking.toLocaleString()}`
+                    : ''}
+                </ThemedText>
+              </Card>
+            ) : null}
+          </>
         )}
       </View>
 
-      <ThemedText variant="small" themeColor="textMuted">
+      <ThemedText variant="small" themeColor="muted">
         CodeClimb never asks for your LeetCode password, session cookie, or browser token. Usernames
         remain marked ownership-unverified until a verification challenge exists.
       </ThemedText>
@@ -268,13 +324,11 @@ function IconButton({
   icon,
   onPress,
   disabled,
-  danger = false,
 }: {
   label: string;
   icon: React.ReactNode;
   onPress: () => void;
   disabled?: boolean;
-  danger?: boolean;
 }) {
   const theme = useTheme();
   return (
@@ -287,7 +341,7 @@ function IconButton({
       style={({ pressed }) => [
         styles.iconButton,
         {
-          backgroundColor: danger ? withAlpha(theme.danger, 0.12) : theme.backgroundSelected,
+          backgroundColor: theme.track,
           opacity: disabled ? 0.4 : 1,
         },
         pressed && styles.pressed,
@@ -299,21 +353,6 @@ function IconButton({
 }
 
 const styles = StyleSheet.create({
-  banner: {
-    borderWidth: StyleSheet.hairlineWidth,
-    borderRadius: Radius.sm,
-    paddingVertical: 8,
-    paddingHorizontal: 12,
-    alignItems: 'center',
-  },
-  closeButton: {
-    width: 34,
-    height: 34,
-    borderRadius: Radius.sm,
-    borderWidth: StyleSheet.hairlineWidth,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
   editor: {
     gap: 12,
   },
@@ -347,13 +386,31 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     gap: 6,
   },
-  confirmRow: {
+  confirmButtons: {
     flexDirection: 'row',
-    gap: 6,
+    gap: 8,
+    marginTop: 8,
+  },
+  confirmBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 5,
+    borderRadius: Radius.sm,
+    paddingVertical: 7,
+    paddingHorizontal: 12,
+  },
+  previewCard: {
+    gap: 4,
+    backgroundColor: withAlpha('#2EA15E', 0.06),
+  },
+  previewHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
   },
   iconButton: {
-    width: 32,
-    height: 32,
+    width: 34,
+    height: 34,
     borderRadius: Radius.sm,
     alignItems: 'center',
     justifyContent: 'center',

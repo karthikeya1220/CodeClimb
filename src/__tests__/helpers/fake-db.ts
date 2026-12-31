@@ -28,8 +28,22 @@ export interface FakeDb {
     reminderSettings: { payload: string; updated_at: string } | null;
     snapshots: Map<string, Record<string, unknown>>;
     checklist: ChecklistFakeRow[];
+    upsolve: UpsolveFakeRow[];
+    dismissed: Set<string>;
     ops: OpRow[];
   };
+}
+
+interface UpsolveFakeRow {
+  id: number;
+  user_id: string;
+  title: string;
+  difficulty: string;
+  note: string | null;
+  due_date: string;
+  review_round: number;
+  done: number;
+  created_at: string;
 }
 
 interface ChecklistFakeRow {
@@ -65,6 +79,9 @@ export function createFakeDb(): FakeDb {
   const snapshots = new Map<string, Record<string, unknown>>();
   const checklist: ChecklistFakeRow[] = [];
   let nextChecklistId = 1;
+  const upsolve: UpsolveFakeRow[] = [];
+  let nextUpsolveId = 1;
+  const dismissed = new Set<string>();
   const ops: OpRow[] = [];
   let nextOpId = 1;
 
@@ -81,6 +98,8 @@ export function createFakeDb(): FakeDb {
       },
       snapshots,
       checklist,
+      upsolve,
+      dismissed,
       ops,
     },
 
@@ -229,6 +248,63 @@ export function createFakeDb(): FakeDb {
         return { lastInsertRowId: 0, changes: idx >= 0 ? 1 : 0 };
       }
 
+      // --- upsolve_items & dismissed_recommendations ---------------------
+      if (sql.includes('INSERT INTO upsolve_items')) {
+        const [userId, title, difficulty, note, dueDate, createdAt] = params as [
+          string,
+          string,
+          string,
+          string | null,
+          string,
+          string,
+        ];
+        const row: UpsolveFakeRow = {
+          id: nextUpsolveId++,
+          user_id: userId,
+          title,
+          difficulty,
+          note,
+          due_date: dueDate,
+          review_round: 1,
+          done: 0,
+          created_at: createdAt,
+        };
+        upsolve.push(row);
+        return { lastInsertRowId: row.id, changes: 1 };
+      }
+
+      if (sql.includes('UPDATE upsolve_items SET done = ?')) {
+        const [done, id, userId] = params as [number, number, string];
+        const row = upsolve.find((item) => item.id === id && item.user_id === userId);
+        if (row) row.done = done;
+        return { lastInsertRowId: 0, changes: row ? 1 : 0 };
+      }
+
+      if (sql.includes('DELETE FROM upsolve_items WHERE id = ? AND user_id = ?')) {
+        const [id, userId] = params as [number, string];
+        const idx = upsolve.findIndex((item) => item.id === id && item.user_id === userId);
+        if (idx >= 0) upsolve.splice(idx, 1);
+        return { lastInsertRowId: 0, changes: idx >= 0 ? 1 : 0 };
+      }
+
+      if (sql.includes('INSERT INTO dismissed_recommendations')) {
+        const [userId, recId] = params as [string, string];
+        dismissed.add(`${userId}|${recId}`);
+        return { lastInsertRowId: 0, changes: 1 };
+      }
+
+      if (sql.includes('DELETE FROM dismissed_recommendations WHERE user_id = ?')) {
+        const [userId] = params as [string];
+        let changes = 0;
+        for (const key of [...dismissed]) {
+          if (key.startsWith(`${userId}|`)) {
+            dismissed.delete(key);
+            changes += 1;
+          }
+        }
+        return { lastInsertRowId: 0, changes };
+      }
+
       // --- pending_ops insert --------------------------------------------
       if (sql.includes('INSERT INTO pending_ops')) {
         const [userId, kind, payload, baseUpdatedAt] = params as [
@@ -346,7 +422,7 @@ export function createFakeDb(): FakeDb {
       }
 
       if (sql.includes('PRAGMA user_version')) {
-        return { user_version: 10 } as unknown as T;
+        return { user_version: 11 } as unknown as T;
       }
 
       throw new Error(`FakeDb: unhandled getFirstAsync SQL: ${sql}`);
@@ -380,6 +456,22 @@ export function createFakeDb(): FakeDb {
         return checklist
           .filter((item) => item.user_id === userId && item.date_key === dateKey)
           .sort((a, b) => a.id - b.id) as unknown as T[];
+      }
+
+      if (sql.includes('FROM upsolve_items WHERE user_id = ?')) {
+        const [userId] = params as [string];
+        return upsolve
+          .filter((item) => item.user_id === userId)
+          .sort(
+            (a, b) => a.done - b.done || a.due_date.localeCompare(b.due_date) || a.id - b.id,
+          ) as unknown as T[];
+      }
+
+      if (sql.includes('FROM dismissed_recommendations WHERE user_id = ?')) {
+        const [userId] = params as [string];
+        return [...dismissed]
+          .filter((k) => k.startsWith(`${userId}|`))
+          .map((k) => ({ rec_id: k.slice(userId.length + 1) })) as unknown as T[];
       }
 
       if (sql.includes('FROM pending_ops WHERE user_id = ? AND status = ?')) {

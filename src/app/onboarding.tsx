@@ -1,7 +1,9 @@
 import { useSQLiteContext } from 'expo-sqlite';
+import { Minus, Plus } from 'lucide-react-native';
 import { useState } from 'react';
 import { KeyboardAvoidingView, Platform, Pressable, StyleSheet, View } from 'react-native';
 
+import { CircleButton } from '@/components/circle-button';
 import { FormField, PrimaryButton } from '@/components/form-fields';
 import { ProgressBar } from '@/components/progress-bar';
 import { ScreenContainer } from '@/components/screen-container';
@@ -21,15 +23,18 @@ import { useDataStore } from '@/store/data';
 type Step = 'profile' | 'leetcode' | 'milestone';
 
 const STEPS: readonly Step[] = ['profile', 'leetcode', 'milestone'];
+const DAILY_PRESETS = [1, 2, 3, 5];
+const MILESTONE_PRESETS = [100, 250, 500, 1000];
 
 const STEP_TITLES: Record<Step, { title: string; subtitle: string }> = {
   profile: { title: 'Your profile', subtitle: 'How you appear in CodeClimb' },
-  leetcode: { title: 'Link LeetCode', subtitle: 'Optional — you can add or change this later' },
+  leetcode: { title: 'Link LeetCode', subtitle: 'Optional — add or change this anytime' },
   milestone: { title: 'Set your goal', subtitle: 'A long-term target for your climb' },
 };
 
 export default function OnboardingScreen() {
   const db = useSQLiteContext();
+  const theme = useTheme();
   const user = useAuthStore((state) => state.user);
   const updateProfile = useDataStore((state) => state.updateProfile);
   const saveAccount = useDataStore((state) => state.saveAccount);
@@ -125,12 +130,13 @@ export default function OnboardingScreen() {
       title={STEP_TITLES[step].title}
       subtitle={STEP_TITLES[step].subtitle}
       trailing={
-        <ThemedText variant="small" themeColor="textMuted">
+        <ThemedText variant="small" themeColor="muted">
           Step {stepIndex + 1} of {STEPS.length}
         </ThemedText>
       }
     >
-      <ProgressBar value={stepIndex + 1} max={STEPS.length} height={2} />
+      <ProgressBar value={stepIndex + 1} max={STEPS.length} height={3} />
+
       <KeyboardAvoidingView
         style={styles.form}
         behavior={Platform.OS === 'ios' ? 'padding' : undefined}
@@ -155,26 +161,57 @@ export default function OnboardingScreen() {
             <Card style={styles.card}>
               <View style={styles.cardHeader}>
                 <ThemedText variant="heading">Daily target</ThemedText>
-                <ThemedText variant="small" themeColor="textSecondary">
+                <ThemedText variant="small" themeColor="muted">
                   Problems per day
                 </ThemedText>
               </View>
               <View style={styles.stepper}>
-                <StepButton
-                  label="Decrease daily target"
-                  symbol="−"
+                <CircleButton
+                  size={40}
                   disabled={dailyGoal <= 1}
                   onPress={() => setDailyGoal((v) => Math.max(1, v - 1))}
-                />
-                <ThemedText variant="title" style={styles.stepperValue}>
+                  accessibilityLabel="Decrease daily target"
+                >
+                  <Minus size={16} color={theme.strong} strokeWidth={2} />
+                </CircleButton>
+                <ThemedText variant="display" style={styles.stepperValue}>
                   {dailyGoal}
                 </ThemedText>
-                <StepButton
-                  label="Increase daily target"
-                  symbol="+"
+                <CircleButton
+                  size={40}
                   disabled={dailyGoal >= 20}
                   onPress={() => setDailyGoal((v) => Math.min(20, v + 1))}
-                />
+                  accessibilityLabel="Increase daily target"
+                >
+                  <Plus size={16} color={theme.strong} strokeWidth={2} />
+                </CircleButton>
+              </View>
+              <View style={styles.presetRow}>
+                {DAILY_PRESETS.map((preset) => {
+                  const selected = dailyGoal === preset;
+                  return (
+                    <Pressable
+                      key={preset}
+                      onPress={() => setDailyGoal(preset)}
+                      accessibilityRole="button"
+                      accessibilityState={{ selected }}
+                      style={({ pressed }) => [
+                        styles.presetChip,
+                        {
+                          backgroundColor: selected ? theme.primaryBg : theme.track,
+                        },
+                        pressed && { opacity: 0.7 },
+                      ]}
+                    >
+                      <ThemedText
+                        variant="smallBold"
+                        style={{ color: selected ? theme.primaryText : theme.muted }}
+                      >
+                        {preset}/day
+                      </ThemedText>
+                    </Pressable>
+                  );
+                })}
               </View>
               {(() => {
                 const check = validateDailyGoal(dailyGoal);
@@ -202,7 +239,7 @@ export default function OnboardingScreen() {
               returnKeyType="done"
               placeholder="Optional — leave blank to skip"
             />
-            <ThemedText variant="small" themeColor="textMuted">
+            <ThemedText variant="small" themeColor="muted">
               Usernames are stored as unverified links. CodeClimb never asks for your LeetCode
               password or session cookie.
             </ThemedText>
@@ -213,29 +250,60 @@ export default function OnboardingScreen() {
           <Card style={styles.card}>
             <View style={styles.cardHeader}>
               <ThemedText variant="heading">LeetCode milestone</ThemedText>
-              <ThemedText variant="small" themeColor="textSecondary">
+              <ThemedText variant="small" themeColor="muted">
                 Total problems solved
               </ThemedText>
             </View>
             <View style={styles.stepper}>
-              <StepButton
-                label="Decrease milestone target"
-                symbol="−"
+              <CircleButton
+                size={40}
                 disabled={solvedTarget <= 50}
                 onPress={() => setSolvedTarget((v) => Math.max(50, v - 50))}
-              />
-              <ThemedText variant="title" style={styles.stepperValue}>
+                accessibilityLabel="Decrease milestone target"
+              >
+                <Minus size={16} color={theme.strong} strokeWidth={2} />
+              </CircleButton>
+              <ThemedText variant="display" style={styles.stepperValue}>
                 {solvedTarget}
               </ThemedText>
-              <StepButton
-                label="Increase milestone target"
-                symbol="+"
+              <CircleButton
+                size={40}
                 disabled={solvedTarget >= 5000}
                 onPress={() => setSolvedTarget((v) => Math.min(5000, v + 50))}
-              />
+                accessibilityLabel="Increase milestone target"
+              >
+                <Plus size={16} color={theme.strong} strokeWidth={2} />
+              </CircleButton>
             </View>
-            <ThemedText variant="small" themeColor="textMuted">
-              Default target: 500 solved problems. You can change this anytime.
+            <View style={styles.presetRow}>
+              {MILESTONE_PRESETS.map((preset) => {
+                const selected = solvedTarget === preset;
+                return (
+                  <Pressable
+                    key={preset}
+                    onPress={() => setSolvedTarget(preset)}
+                    accessibilityRole="button"
+                    accessibilityState={{ selected }}
+                    style={({ pressed }) => [
+                      styles.presetChip,
+                      {
+                        backgroundColor: selected ? theme.primaryBg : theme.track,
+                      },
+                      pressed && { opacity: 0.7 },
+                    ]}
+                  >
+                    <ThemedText
+                      variant="smallBold"
+                      style={{ color: selected ? theme.primaryText : theme.muted }}
+                    >
+                      {preset}
+                    </ThemedText>
+                  </Pressable>
+                );
+              })}
+            </View>
+            <ThemedText variant="small" themeColor="muted">
+              You can update this target anytime from Profile or Progress.
             </ThemedText>
           </Card>
         ) : null}
@@ -252,12 +320,20 @@ export default function OnboardingScreen() {
           busy={busy}
         />
         {step === 'leetcode' ? (
-          <PrimaryButton
-            label="Skip for now"
-            variant="ghost"
-            onPress={() => goto('milestone')}
-            disabled={busy}
-          />
+          <>
+            <PrimaryButton
+              label="Skip for now"
+              variant="ghost"
+              onPress={() => goto('milestone')}
+              disabled={busy}
+            />
+            <PrimaryButton
+              label="Back"
+              variant="ghost"
+              onPress={() => goto('profile')}
+              disabled={busy}
+            />
+          </>
         ) : null}
         {step === 'milestone' ? (
           <PrimaryButton
@@ -269,36 +345,6 @@ export default function OnboardingScreen() {
         ) : null}
       </KeyboardAvoidingView>
     </ScreenContainer>
-  );
-}
-
-function StepButton({
-  label,
-  symbol,
-  disabled,
-  onPress,
-}: {
-  label: string;
-  symbol: string;
-  disabled: boolean;
-  onPress: () => void;
-}) {
-  const theme = useTheme();
-  return (
-    <Pressable
-      onPress={onPress}
-      disabled={disabled}
-      accessibilityLabel={label}
-      accessibilityRole="button"
-      accessibilityState={{ disabled }}
-      style={({ pressed }) => [
-        styles.stepButton,
-        { backgroundColor: theme.backgroundSelected, opacity: disabled ? 0.4 : 1 },
-        pressed && { opacity: 0.72 },
-      ]}
-    >
-      <ThemedText variant="heading">{symbol}</ThemedText>
-    </Pressable>
   );
 }
 
@@ -318,16 +364,18 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     gap: Spacing.four,
   },
-  stepButton: {
-    width: 40,
-    height: 40,
-    borderRadius: Radius.xs,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
   stepperValue: {
-    minWidth: 72,
+    minWidth: 78,
     textAlign: 'center',
-    fontVariant: ['tabular-nums'],
+  },
+  presetRow: {
+    flexDirection: 'row',
+    justifyContent: 'center',
+    gap: 8,
+  },
+  presetChip: {
+    borderRadius: Radius.pill,
+    paddingVertical: 7,
+    paddingHorizontal: 13,
   },
 });

@@ -1,11 +1,16 @@
 import { Link, router } from 'expo-router';
 import { LogIn, Mail, TriangleAlert, UserPlus } from 'lucide-react-native';
-import { useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 
-import { AuthShell, DarkPillField, GradientPillButton } from '@/components/auth-shell';
+import {
+  AuthShell,
+  DarkPillField,
+  GradientPillButton,
+  type DarkPillInputHandle,
+} from '@/components/auth-shell';
 import { Fonts } from '@/constants/theme';
-import { isSupabaseConfigured } from '@/lib/supabase';
+import { getSupabase, isSupabaseConfigured } from '@/lib/supabase';
 import {
   validateEmail,
   validatePassword,
@@ -14,11 +19,25 @@ import {
 } from '@/lib/validation';
 import { useAuthStore } from '@/store/auth';
 
+function passwordStrength(pw: string): { score: number; label: string; color: string } {
+  if (!pw) return { score: 0, label: '', color: '#3A3A40' };
+  let score = 0;
+  if (pw.length >= 8) score += 1;
+  if (/\d/.test(pw)) score += 1;
+  if (/[^A-Za-z0-9]/.test(pw) || (/[A-Z]/.test(pw) && /[a-z]/.test(pw))) score += 1;
+  if (score <= 1) return { score: 1, label: 'Weak · add length or a number', color: '#E57A6D' };
+  if (score === 2) return { score: 2, label: 'Fair · add a symbol for strength', color: '#D9A05B' };
+  return { score: 3, label: 'Strong password', color: '#55C17B' };
+}
+
 export default function RegisterScreen() {
   const signUp = useAuthStore((state) => state.signUp);
   const busy = useAuthStore((state) => state.busy);
   const storeError = useAuthStore((state) => state.error);
   const clearError = useAuthStore((state) => state.clearError);
+
+  const passwordRef = useRef<DarkPillInputHandle>(null);
+  const confirmRef = useRef<DarkPillInputHandle>(null);
 
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
@@ -26,12 +45,21 @@ export default function RegisterScreen() {
   const [touched, setTouched] = useState({ email: false, password: false, confirmation: false });
   const [submitted, setSubmitted] = useState(false);
   const [confirmationSent, setConfirmationSent] = useState(false);
+  const [cooldown, setCooldown] = useState(0);
+  const [resendNotice, setResendNotice] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (cooldown <= 0) return;
+    const timer = setInterval(() => setCooldown((s) => Math.max(0, s - 1)), 1_000);
+    return () => clearInterval(timer);
+  }, [cooldown]);
 
   const configured = isSupabaseConfigured();
 
   const emailCheck = validateEmail(email);
   const passwordCheck = validatePassword(password);
   const confirmationCheck = validatePasswordConfirmation(password, confirmation);
+  const strength = useMemo(() => passwordStrength(password), [password]);
 
   const show = (key: keyof typeof touched, check: ValidationResult) =>
     (touched[key] || submitted) && !check.ok ? check.error : null;
@@ -46,11 +74,31 @@ export default function RegisterScreen() {
       .then((result) => {
         if (result === 'needs_confirmation') {
           setConfirmationSent(true);
+          setCooldown(60);
         }
       })
       .catch(() => {
         /* surfaced through store error state */
       });
+  };
+
+  const handleResend = async () => {
+    if (cooldown > 0 || !emailCheck.ok) return;
+    setResendNotice(null);
+    try {
+      const { error } = await getSupabase().auth.resend({
+        type: 'signup',
+        email: emailCheck.value,
+      });
+      if (error) {
+        setResendNotice(error.message);
+      } else {
+        setResendNotice('Confirmation email resent.');
+        setCooldown(60);
+      }
+    } catch {
+      setResendNotice('Could not resend right now. Try again shortly.');
+    }
   };
 
   if (!configured) {
@@ -88,6 +136,17 @@ export default function RegisterScreen() {
           icon={<LogIn size={17} color="#F5F5F7" strokeWidth={1.75} />}
           onPress={() => router.replace('/login')}
         />
+        <Pressable
+          onPress={() => void handleResend()}
+          disabled={cooldown > 0}
+          accessibilityRole="button"
+          style={({ pressed }) => [styles.resendBtn, pressed && { opacity: 0.65 }]}
+        >
+          <Text style={styles.resendText}>
+            {cooldown > 0 ? `Resend email in ${cooldown}s` : 'Resend confirmation email'}
+          </Text>
+        </Pressable>
+        {resendNotice ? <Text style={styles.resendNotice}>{resendNotice}</Text> : null}
       </AuthShell>
     );
   }
@@ -114,10 +173,13 @@ export default function RegisterScreen() {
         textContentType="emailAddress"
         autoComplete="email"
         returnKeyType="next"
+        submitBehavior="submit"
+        onSubmitEditing={() => passwordRef.current?.focus()}
         placeholder="you@example.com"
       />
 
       <DarkPillField
+        inputRef={passwordRef}
         label="Password"
         value={password}
         onChangeText={(value) => {
@@ -126,15 +188,37 @@ export default function RegisterScreen() {
         }}
         onBlur={() => setTouched((state) => ({ ...state, password: true }))}
         error={show('password', passwordCheck)}
-        hint="At least 8 characters"
         secureTextEntry
         textContentType="newPassword"
         autoComplete="new-password"
         returnKeyType="next"
+        submitBehavior="submit"
+        onSubmitEditing={() => confirmRef.current?.focus()}
         placeholder="Create a password"
       />
 
+      {/* Live 3-segment password strength indicator */}
+      {password.length > 0 ? (
+        <View style={styles.strengthWrap} accessibilityLiveRegion="polite">
+          <View style={styles.strengthTrack}>
+            {[1, 2, 3].map((step) => (
+              <View
+                key={step}
+                style={[
+                  styles.strengthSeg,
+                  {
+                    backgroundColor: strength.score >= step ? strength.color : '#2A2A2F',
+                  },
+                ]}
+              />
+            ))}
+          </View>
+          <Text style={[styles.strengthLabel, { color: strength.color }]}>{strength.label}</Text>
+        </View>
+      ) : null}
+
       <DarkPillField
+        inputRef={confirmRef}
         label="Confirm Password"
         value={confirmation}
         onChangeText={(value) => {
@@ -193,6 +277,40 @@ const styles = StyleSheet.create({
     fontSize: 13.5,
     lineHeight: 19,
     color: '#D5D5DA',
+  },
+  strengthWrap: {
+    gap: 6,
+    marginTop: -6,
+    paddingHorizontal: 14,
+  },
+  strengthTrack: {
+    flexDirection: 'row',
+    gap: 6,
+  },
+  strengthSeg: {
+    flex: 1,
+    height: 3,
+    borderRadius: 99,
+  },
+  strengthLabel: {
+    fontFamily: Fonts.regular,
+    fontSize: 11.5,
+    textAlign: 'center',
+  },
+  resendBtn: {
+    alignItems: 'center',
+    paddingVertical: 10,
+  },
+  resendText: {
+    fontFamily: Fonts.medium,
+    fontSize: 13.5,
+    color: '#B2B2BA',
+  },
+  resendNotice: {
+    fontFamily: Fonts.regular,
+    fontSize: 12.5,
+    color: '#8E8E95',
+    textAlign: 'center',
   },
   storeError: {
     fontFamily: Fonts.regular,

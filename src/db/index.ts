@@ -14,7 +14,7 @@ export type AppDatabase = Pick<
   'runAsync' | 'getFirstAsync' | 'getAllAsync' | 'withTransactionAsync'
 >;
 
-const DATABASE_VERSION = 10;
+const DATABASE_VERSION = 11;
 
 /**
  * Runs before `SQLiteProvider` renders the app. Bump `DATABASE_VERSION` and add
@@ -179,6 +179,31 @@ export async function migrateDatabase(db: SQLite.SQLiteDatabase): Promise<void> 
       );
       CREATE INDEX IF NOT EXISTS daily_checklist_user_date_idx
         ON daily_checklist (user_id, date_key);
+    `);
+  }
+
+  if (current <= 10) {
+    // v11: Persistent user-scoped upsolve/revision queue & dismissed recommendations.
+    await db.execAsync(`
+      CREATE TABLE IF NOT EXISTS upsolve_items (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        user_id TEXT NOT NULL,
+        title TEXT NOT NULL,
+        difficulty TEXT NOT NULL CHECK (difficulty IN ('easy', 'medium', 'hard')),
+        note TEXT,
+        due_date TEXT NOT NULL,
+        review_round INTEGER NOT NULL DEFAULT 1,
+        done INTEGER NOT NULL DEFAULT 0,
+        created_at TEXT NOT NULL
+      );
+      CREATE INDEX IF NOT EXISTS upsolve_items_user_idx
+        ON upsolve_items (user_id, done, due_date);
+      CREATE TABLE IF NOT EXISTS dismissed_recommendations (
+        user_id TEXT NOT NULL,
+        rec_id TEXT NOT NULL,
+        dismissed_at TEXT NOT NULL,
+        PRIMARY KEY (user_id, rec_id)
+      );
     `);
   }
 

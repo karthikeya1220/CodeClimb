@@ -1,9 +1,14 @@
 import { Link, router } from 'expo-router';
 import { LogIn, TriangleAlert, UserCircle } from 'lucide-react-native';
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 
-import { AuthShell, DarkPillField, GradientPillButton } from '@/components/auth-shell';
+import {
+  AuthShell,
+  DarkPillField,
+  GradientPillButton,
+  type DarkPillInputHandle,
+} from '@/components/auth-shell';
 import { Fonts } from '@/constants/theme';
 import { isSupabaseConfigured } from '@/lib/supabase';
 import { validateEmail, validatePassword } from '@/lib/validation';
@@ -15,6 +20,7 @@ export default function LoginScreen() {
   const storeError = useAuthStore((state) => state.error);
   const clearError = useAuthStore((state) => state.clearError);
 
+  const passwordRef = useRef<DarkPillInputHandle>(null);
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [touched, setTouched] = useState({ email: false, password: false });
@@ -73,10 +79,13 @@ export default function LoginScreen() {
         textContentType="emailAddress"
         autoComplete="email"
         returnKeyType="next"
+        submitBehavior="submit"
+        onSubmitEditing={() => passwordRef.current?.focus()}
         placeholder="you@example.com"
       />
 
       <DarkPillField
+        inputRef={passwordRef}
         label="Password"
         value={password}
         onChangeText={(value) => {

@@ -1,6 +1,6 @@
 import { router } from 'expo-router';
 import { Eye, EyeOff } from 'lucide-react-native';
-import { useEffect, useState, type ReactNode } from 'react';
+import { useEffect, useState, type ComponentRef, type ReactNode, type Ref } from 'react';
 import {
   ActivityIndicator,
   KeyboardAvoidingView,
@@ -146,10 +146,13 @@ function BrandMark() {
   );
 }
 
+export type DarkPillInputHandle = ComponentRef<typeof TextInput>;
+
 type DarkPillFieldProps = TextInputProps & {
   label: string;
   error?: string | null;
   hint?: string;
+  inputRef?: Ref<DarkPillInputHandle>;
 };
 
 /**
@@ -162,6 +165,7 @@ export function DarkPillField({
   label,
   error,
   hint,
+  inputRef,
   secureTextEntry,
   onFocus,
   onBlur,
@@ -179,6 +183,7 @@ export function DarkPillField({
       >
         {isPassword ? <View style={styles.eyeSpacer} /> : null}
         <TextInput
+          ref={inputRef}
           accessibilityLabel={label}
           autoCapitalize="none"
           autoCorrect={false}
