@@ -18,7 +18,7 @@ export default function TabsLayout() {
         options={{
           title: 'Home',
           tabBarIcon: ({ color, focused }) => (
-            <House size={21} color={color} strokeWidth={focused ? 2 : 1.55} />
+            <House size={19} color={color} strokeWidth={focused ? 2.1 : 1.6} />
           ),
         }}
       />
@@ -27,7 +27,7 @@ export default function TabsLayout() {
         options={{
           title: 'Practice',
           tabBarIcon: ({ color, focused }) => (
-            <Code2 size={21} color={color} strokeWidth={focused ? 2 : 1.55} />
+            <Code2 size={19} color={color} strokeWidth={focused ? 2.1 : 1.6} />
           ),
         }}
       />
@@ -36,7 +36,7 @@ export default function TabsLayout() {
         options={{
           title: 'Contests',
           tabBarIcon: ({ color, focused }) => (
-            <Trophy size={21} color={color} strokeWidth={focused ? 2 : 1.55} />
+            <Trophy size={19} color={color} strokeWidth={focused ? 2.1 : 1.6} />
           ),
         }}
       />
@@ -45,7 +45,7 @@ export default function TabsLayout() {
         options={{
           title: 'Progress',
           tabBarIcon: ({ color, focused }) => (
-            <BarChart3 size={21} color={color} strokeWidth={focused ? 2 : 1.55} />
+            <BarChart3 size={19} color={color} strokeWidth={focused ? 2.1 : 1.6} />
           ),
         }}
       />
@@ -54,7 +54,7 @@ export default function TabsLayout() {
         options={{
           title: 'Profile',
           tabBarIcon: ({ color, focused }) => (
-            <User size={21} color={color} strokeWidth={focused ? 2 : 1.55} />
+            <User size={19} color={color} strokeWidth={focused ? 2.1 : 1.6} />
           ),
         }}
       />
