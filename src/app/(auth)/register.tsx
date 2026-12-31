@@ -1,13 +1,10 @@
 import { Link, router } from 'expo-router';
-import { Mail, TriangleAlert } from 'lucide-react-native';
+import { LogIn, Mail, TriangleAlert, UserPlus } from 'lucide-react-native';
 import { useState } from 'react';
-import { KeyboardAvoidingView, Platform, StyleSheet, View } from 'react-native';
+import { Pressable, StyleSheet, Text, View } from 'react-native';
 
-import { FormField, PrimaryButton } from '@/components/form-fields';
-import { ScreenContainer } from '@/components/screen-container';
-import { Notice } from '@/components/states';
-import { ThemedText } from '@/components/themed-text';
-import { Spacing } from '@/constants/theme';
+import { AuthShell, DarkPillField, GradientPillButton } from '@/components/auth-shell';
+import { Fonts } from '@/constants/theme';
 import { isSupabaseConfigured } from '@/lib/supabase';
 import {
   validateEmail,
@@ -52,153 +49,178 @@ export default function RegisterScreen() {
         if (result === 'needs_confirmation') {
           setConfirmationSent(true);
         }
-        // 'signed_in' ⇒ the root auth gate redirects automatically.
       })
       .catch(() => {
-        /* the failure is surfaced through the store's error state */
+        /* surfaced through store error state */
       });
   };
 
   if (!configured) {
     return (
-      <ScreenContainer
-        eyebrow="CodeClimb"
-        title="Create account"
-        subtitle="Start your climb in minutes"
-      >
-        <Notice tone="warning" icon={TriangleAlert}>
-          <ThemedText variant="heading">Server not configured</ThemedText>
-          <ThemedText variant="small" themeColor="textSecondary">
-            Set EXPO_PUBLIC_SUPABASE_URL and EXPO_PUBLIC_SUPABASE_ANON_KEY in your .env file (see
-            .env.example), then restart the dev server.
-          </ThemedText>
-        </Notice>
-        <PrimaryButton label="Back" variant="ghost" onPress={() => router.back()} />
-      </ScreenContainer>
+      <AuthShell title="Sign Up">
+        <View style={styles.notice}>
+          <TriangleAlert size={18} color="#E0A85B" strokeWidth={1.75} />
+          <Text style={styles.noticeText}>
+            Set EXPO_PUBLIC_SUPABASE_URL and EXPO_PUBLIC_SUPABASE_ANON_KEY in .env, then restart.
+          </Text>
+        </View>
+        <GradientPillButton label="Back" onPress={() => router.back()} />
+      </AuthShell>
     );
   }
 
   if (confirmationSent) {
     return (
-      <ScreenContainer eyebrow="CodeClimb" title="Check your email" subtitle="One more step">
-        <Notice tone="info" icon={Mail}>
-          <ThemedText variant="default">
-            We sent a confirmation link to{' '}
-            <ThemedText variant="smallBold" themeColor="accent">
-              {email}
-            </ThemedText>
-            .
-          </ThemedText>
-          <ThemedText variant="small" themeColor="textSecondary">
-            Confirm your address, then sign in. You can close this screen.
-          </ThemedText>
-        </Notice>
-        <PrimaryButton label="Go to sign in" onPress={() => router.replace('/login')} />
-      </ScreenContainer>
+      <AuthShell
+        title="Check Email"
+        topAction={{
+          label: 'Sign In',
+          href: '/login',
+          icon: <LogIn size={18} color="#111110" strokeWidth={1.6} />,
+        }}
+      >
+        <View style={styles.notice}>
+          <Mail size={18} color="#F5F5F7" strokeWidth={1.75} />
+          <Text style={styles.noticeText}>
+            We sent a confirmation link to {email}. Confirm your address, then sign in.
+          </Text>
+        </View>
+        <GradientPillButton
+          label="Go to Sign In"
+          icon={<LogIn size={17} color="#F5F5F7" strokeWidth={1.75} />}
+          onPress={() => router.replace('/login')}
+        />
+      </AuthShell>
     );
   }
 
   return (
-    <ScreenContainer
-      eyebrow="CodeClimb"
-      title="Create account"
-      subtitle="Start your climb in minutes"
+    <AuthShell
+      title="Sign Up"
+      topAction={{
+        label: 'Sign In',
+        href: '/login',
+        icon: <LogIn size={18} color="#111110" strokeWidth={1.6} />,
+      }}
     >
-      <KeyboardAvoidingView
-        style={styles.form}
-        behavior={Platform.OS === 'ios' ? 'padding' : undefined}
-      >
-        <FormField
-          label="Email"
-          value={email}
-          onChangeText={(value) => {
-            setEmail(value);
-            clearError();
-          }}
-          onBlur={() => setTouched((state) => ({ ...state, email: true }))}
-          error={show('email', emailCheck)}
-          keyboardType="email-address"
-          textContentType="emailAddress"
-          autoComplete="email"
-          returnKeyType="next"
-          placeholder="you@example.com"
-        />
-        <FormField
-          label="Password"
-          value={password}
-          onChangeText={(value) => {
-            setPassword(value);
-            clearError();
-          }}
-          onBlur={() => setTouched((state) => ({ ...state, password: true }))}
-          error={show('password', passwordCheck)}
-          hint="At least 8 characters"
-          secureTextEntry
-          textContentType="newPassword"
-          autoComplete="new-password"
-          returnKeyType="next"
-          placeholder="Create a password"
-        />
-        <FormField
-          label="Confirm password"
-          value={confirmation}
-          onChangeText={(value) => {
-            setConfirmation(value);
-            clearError();
-          }}
-          onBlur={() => setTouched((state) => ({ ...state, confirmation: true }))}
-          error={show('confirmation', confirmationCheck)}
-          secureTextEntry
-          textContentType="newPassword"
-          autoComplete="new-password"
-          returnKeyType="go"
-          onSubmitEditing={onSubmit}
-          placeholder="Repeat the password"
-        />
+      <DarkPillField
+        label="Email"
+        value={email}
+        onChangeText={(value) => {
+          setEmail(value);
+          clearError();
+        }}
+        onBlur={() => setTouched((state) => ({ ...state, email: true }))}
+        error={show('email', emailCheck)}
+        keyboardType="email-address"
+        textContentType="emailAddress"
+        autoComplete="email"
+        returnKeyType="next"
+        placeholder="you@example.com"
+      />
 
-        {storeError ? (
-          <ThemedText variant="small" themeColor="danger" accessibilityRole="alert">
-            {storeError}
-          </ThemedText>
-        ) : null}
+      <DarkPillField
+        label="Password"
+        value={password}
+        onChangeText={(value) => {
+          setPassword(value);
+          clearError();
+        }}
+        onBlur={() => setTouched((state) => ({ ...state, password: true }))}
+        error={show('password', passwordCheck)}
+        hint="At least 8 characters"
+        secureTextEntry
+        textContentType="newPassword"
+        autoComplete="new-password"
+        returnKeyType="next"
+        placeholder="Create a password"
+      />
 
-        <PrimaryButton
-          label="Create account"
-          onPress={onSubmit}
-          disabled={!canSubmit}
-          busy={busy}
-        />
+      <DarkPillField
+        label="Confirm Password"
+        value={confirmation}
+        onChangeText={(value) => {
+          setConfirmation(value);
+          clearError();
+        }}
+        onBlur={() => setTouched((state) => ({ ...state, confirmation: true }))}
+        error={show('confirmation', confirmationCheck)}
+        secureTextEntry
+        textContentType="newPassword"
+        autoComplete="new-password"
+        returnKeyType="go"
+        onSubmitEditing={onSubmit}
+        placeholder="Repeat password"
+      />
 
-        <View style={styles.links}>
-          <ThemedText variant="small" themeColor="textSecondary">
-            Already have an account?
-          </ThemedText>
+      {storeError ? (
+        <Text style={styles.storeError} accessibilityRole="alert">
+          {storeError}
+        </Text>
+      ) : null}
+
+      <GradientPillButton
+        label="Create Account"
+        icon={<UserPlus size={17} color="#F5F5F7" strokeWidth={1.75} />}
+        onPress={onSubmit}
+        disabled={!canSubmit}
+        busy={busy}
+      />
+
+      <View style={styles.footer}>
+        <View style={styles.switchRow}>
+          <Text style={styles.switchHint}>Already have an account?</Text>
           <Link href="/login" asChild>
-            <ThemedText
-              variant="smallBold"
-              themeColor="accent"
-              accessibilityRole="link"
-              accessibilityLabel="Sign in"
-            >
-              Sign in
-            </ThemedText>
+            <Pressable accessibilityRole="link" accessibilityLabel="Sign in">
+              <Text style={styles.switchLink}>Sign In</Text>
+            </Pressable>
           </Link>
         </View>
-      </KeyboardAvoidingView>
-    </ScreenContainer>
+      </View>
+    </AuthShell>
   );
 }
 
 const styles = StyleSheet.create({
-  form: {
-    gap: Spacing.three,
-  },
-  links: {
+  notice: {
     flexDirection: 'row',
-    flexWrap: 'wrap',
     alignItems: 'center',
-    justifyContent: 'center',
-    gap: Spacing.two,
-    paddingTop: Spacing.two,
+    gap: 10,
+    backgroundColor: '#1E1E21',
+    borderRadius: 16,
+    padding: 16,
+  },
+  noticeText: {
+    flex: 1,
+    fontFamily: Fonts.regular,
+    fontSize: 13.5,
+    lineHeight: 19,
+    color: '#D5D5DA',
+  },
+  storeError: {
+    fontFamily: Fonts.regular,
+    fontSize: 13,
+    color: '#E57A6D',
+    textAlign: 'center',
+  },
+  footer: {
+    alignItems: 'center',
+    paddingTop: 16,
+  },
+  switchRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+  },
+  switchHint: {
+    fontFamily: Fonts.regular,
+    fontSize: 13.5,
+    color: '#6E6E74',
+  },
+  switchLink: {
+    fontFamily: Fonts.medium,
+    fontSize: 13.5,
+    fontWeight: '500',
+    color: '#F5F5F7',
   },
 });
