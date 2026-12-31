@@ -2,14 +2,9 @@ import { GlassView, isLiquidGlassAvailable } from 'expo-glass-effect';
 import type { ReactNode } from 'react';
 import { Platform, StyleSheet, View, type StyleProp, type ViewStyle } from 'react-native';
 
-import { Hairline, Radius, Shadow, type ThemeColors } from '@/constants/theme';
-import { useTheme } from '@/hooks/use-theme';
+import { Radius, Shadow, type ThemeColors } from '@/constants/theme';
+import { useColorSchemePreference, useTheme } from '@/hooks/use-theme';
 
-/**
- * Native Liquid Glass is iOS 26+ only, and the module may be absent on older
- * dev clients — probe once, defensively, and fall back to a translucent solid
- * surface so glass never becomes a readability or crash risk.
- */
 let liquidGlassProbe: boolean | null = null;
 function supportsLiquidGlass(): boolean {
   if (liquidGlassProbe !== null) {
@@ -27,32 +22,52 @@ function supportsLiquidGlass(): boolean {
   return liquidGlassProbe;
 }
 
-export type CardTone = 'surface' | 'secondary' | 'inverted' | 'highlight';
+export type CardTone = 'surface' | 'secondary' | 'inverted' | 'highlight' | 'glass';
 
 type CardProps = {
   children: ReactNode;
   style?: StyleProp<ViewStyle>;
-  /** Vertical padding; set to 0 when the card hosts its own rows. */
   padded?: boolean;
   tone?: CardTone;
   elevation?: boolean;
+  radius?: number;
 };
 
 /**
- * The default content surface: predominantly solid, one hairline border,
- * no nested cards. `inverted` is the single dark emphasis surface used for
- * the one prominent action per screen.
+ * Layered-shadow card surface — NO visible borders.
+ * Radius scales 12–18px depending on depth; dividers use `1px var(--track)`.
  */
-export function Card({ children, style, padded = true, tone = 'surface', elevation }: CardProps) {
+export function Card({
+  children,
+  style,
+  padded = true,
+  tone = 'surface',
+  elevation = true,
+  radius = Radius.xl,
+}: CardProps) {
   const theme = useTheme();
+  const scheme = useColorSchemePreference();
+  const isDark = scheme === 'dark';
+
+  if (tone === 'glass') {
+    return (
+      <GlassSurface
+        radius={radius}
+        floating={elevation}
+        style={[padded && styles.padded, styles.glassCard, style]}
+      >
+        {children}
+      </GlassSurface>
+    );
+  }
 
   return (
     <View
       style={[
         styles.card,
-        toneStyle(theme, tone),
+        { borderRadius: radius },
+        toneStyle(theme, tone, isDark),
         padded && styles.padded,
-        elevation && Shadow.soft,
         style,
       ]}
     >
@@ -61,28 +76,36 @@ export function Card({ children, style, padded = true, tone = 'surface', elevati
   );
 }
 
-function toneStyle(theme: ThemeColors, tone: CardTone): ViewStyle {
+function toneStyle(theme: ThemeColors, tone: CardTone, isDark: boolean): ViewStyle {
+  const cardShadow = isDark ? Shadow.cardDark : Shadow.card;
   switch (tone) {
     case 'secondary':
       return {
         backgroundColor: theme.backgroundSecondary,
-        borderWidth: Hairline,
-        borderColor: theme.border,
+        borderTopWidth: StyleSheet.hairlineWidth,
+        borderTopColor: theme.insetHighlight,
+        ...Shadow.soft,
       };
     case 'inverted':
-      return { backgroundColor: theme.darkSurface };
+      return {
+        backgroundColor: theme.darkSurface,
+        borderTopWidth: StyleSheet.hairlineWidth,
+        borderTopColor: 'rgba(255, 255, 255, 0.10)',
+        ...Shadow.cardDark,
+      };
     case 'highlight':
       return {
-        backgroundColor: theme.backgroundElement,
-        borderWidth: Hairline,
-        borderColor: theme.borderStrong,
-        ...Shadow.soft,
+        backgroundColor: theme.elevated,
+        borderTopWidth: StyleSheet.hairlineWidth,
+        borderTopColor: theme.insetHighlight,
+        ...cardShadow,
       };
     default:
       return {
         backgroundColor: theme.backgroundElement,
-        borderWidth: Hairline,
-        borderColor: theme.border,
+        borderTopWidth: StyleSheet.hairlineWidth,
+        borderTopColor: theme.insetHighlight,
+        ...cardShadow,
       };
   }
 }
@@ -91,59 +114,73 @@ type GlassSurfaceProps = {
   children: ReactNode;
   style?: StyleProp<ViewStyle>;
   radius?: number;
-  /** Adds the floating shadow used for bars that sit above content. */
   floating?: boolean;
 };
 
 /**
- * Selective glass: native Liquid Glass when the platform offers it, otherwise
- * a translucent solid with a fine border. Use only for floating navigation,
- * overlays and contextual controls — never for long-form content.
+ * Floating translucent surface (used for bottom capsule navigation).
+ * Layered shadow + subtle specular top highlight, zero heavy border.
  */
-export function GlassSurface({ children, style, radius = Radius.lg, floating }: GlassSurfaceProps) {
+export function GlassSurface({
+  children,
+  style,
+  radius = Radius.sheet,
+  floating,
+}: GlassSurfaceProps) {
   const theme = useTheme();
+  const scheme = useColorSchemePreference();
   const native = supportsLiquidGlass();
-  const surface = [styles.glass, { borderRadius: radius }, floating && Shadow.float, style];
+  const surface = [
+    styles.glass,
+    { borderRadius: radius },
+    scheme === 'dark' ? Shadow.cardDark : floating ? Shadow.float : Shadow.glass,
+    style,
+  ];
 
-  // Native Liquid Glass only when the OS and the module both report support;
-  // every other case is a plain View wearing the same translucent treatment,
-  // so the bar can never render as an empty or crashing native view.
   if (native) {
     return <GlassView style={surface}>{children}</GlassView>;
   }
 
   return (
     <View
-      style={[...surface, { backgroundColor: theme.glassSurface, borderColor: theme.glassBorder }]}
+      style={[
+        ...surface,
+        {
+          backgroundColor: theme.glassSurface,
+          borderTopWidth: StyleSheet.hairlineWidth,
+          borderTopColor: theme.glassHighlight,
+        },
+      ]}
     >
       {children}
     </View>
   );
 }
 
-/** Hairline separator, optionally inset from the leading edge. */
+/** 1px `--track` divider — never a visible border color. */
 export function Divider({ inset = 0, style }: { inset?: number; style?: StyleProp<ViewStyle> }) {
   const theme = useTheme();
 
   return (
-    <View style={[styles.divider, { backgroundColor: theme.divider, marginLeft: inset }, style]} />
+    <View style={[styles.divider, { backgroundColor: theme.track, marginLeft: inset }, style]} />
   );
 }
 
 const styles = StyleSheet.create({
   card: {
-    borderRadius: Radius.lg,
+    overflow: 'hidden',
+  },
+  glassCard: {
     overflow: 'hidden',
   },
   padded: {
     padding: 16,
   },
   glass: {
-    borderWidth: Hairline,
     overflow: 'hidden',
   },
   divider: {
-    height: Hairline,
+    height: 1,
     width: '100%',
   },
 });

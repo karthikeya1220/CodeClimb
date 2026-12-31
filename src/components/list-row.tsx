@@ -1,7 +1,7 @@
 import type { ReactNode } from 'react';
 import { Pressable, StyleSheet, View } from 'react-native';
 
-import { Hairline, Spacing } from '@/constants/theme';
+import { Spacing } from '@/constants/theme';
 import { useTheme } from '@/hooks/use-theme';
 
 type ListRowProps = {
@@ -57,7 +57,7 @@ export function ListRow({
 
   const rowStyle = [
     styles.row,
-    divider && { borderTopWidth: Hairline, borderTopColor: theme.divider },
+    divider && { borderTopWidth: 1, borderTopColor: theme.track },
     disabled && styles.disabled,
   ];
 

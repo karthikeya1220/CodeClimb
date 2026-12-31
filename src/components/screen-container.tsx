@@ -8,17 +8,13 @@ import { FloatingTabBarSpace, MaxContentWidth, Spacing } from '@/constants/theme
 import { useTheme } from '@/hooks/use-theme';
 
 type ScreenContainerProps = {
-  /** Editorial page title. Omit when passing a fully custom `header`. */
   title?: string;
-  /** Micro label set above the title (dates, context, counts). */
   eyebrow?: string;
   subtitle?: string;
   trailing?: ReactNode;
-  /** Replaces the default title block entirely (flagship screens). */
   header?: ReactNode;
   children: ReactNode;
   scroll?: boolean;
-  /** Adds the extra bottom padding a floating tab bar needs. */
   tabBarSpace?: boolean;
   contentContainerStyle?: StyleProp<ViewStyle>;
 };
@@ -104,13 +100,14 @@ const styles = StyleSheet.create({
   },
   header: {
     flexDirection: 'row',
-    alignItems: 'flex-start',
+    alignItems: 'center',
     justifyContent: 'space-between',
     gap: Spacing.three,
-    paddingTop: Spacing.three,
+    paddingTop: Spacing.two,
+    paddingBottom: Spacing.half,
   },
   headerText: {
     flex: 1,
-    gap: Spacing.half,
+    gap: 2,
   },
 });

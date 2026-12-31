@@ -12,16 +12,16 @@ type SectionHeaderProps = {
 };
 
 /**
- * Quiet section marker: no rule, no chip — just a weight shift that separates
- * one block of content from the next.
+ * Exact spec section header:
+ * Inter Tight 19/24px SemiBold with 0.6px letter spacing.
  */
 export function SectionHeader({ title, subtitle, trailing }: SectionHeaderProps) {
   return (
     <View style={styles.row}>
       <View style={styles.text}>
-        <ThemedText variant="heading">{title}</ThemedText>
+        <ThemedText variant="section">{title}</ThemedText>
         {subtitle ? (
-          <ThemedText variant="small" themeColor="textSecondary">
+          <ThemedText variant="small" themeColor="muted">
             {subtitle}
           </ThemedText>
         ) : null}
@@ -34,10 +34,10 @@ export function SectionHeader({ title, subtitle, trailing }: SectionHeaderProps)
 const styles = StyleSheet.create({
   row: {
     flexDirection: 'row',
-    alignItems: 'center',
+    alignItems: 'baseline',
     justifyContent: 'space-between',
     gap: Spacing.two,
-    minHeight: 20,
+    paddingHorizontal: 2,
   },
   text: {
     flex: 1,
