@@ -49,12 +49,8 @@ export async function loadReminderSettings(db: AppDatabase): Promise<ReminderSet
           ? parsed.defaultLeadMinutes
           : 60,
       platforms: {
-        codeforces:
-          typeof parsed.platforms?.codeforces === 'boolean' ? parsed.platforms.codeforces : true,
         leetcode:
           typeof parsed.platforms?.leetcode === 'boolean' ? parsed.platforms.leetcode : true,
-        codechef:
-          typeof parsed.platforms?.codechef === 'boolean' ? parsed.platforms.codechef : true,
       },
     };
   } catch {

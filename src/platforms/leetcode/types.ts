@@ -1,8 +1,5 @@
 /**
- * Normalized LeetCode types.
- *
- * Kept separate from `src/platforms/types.ts` so the LeetCode adapter stays
- * independent from Codeforces.
+ * Normalized LeetCode types for CodeClimb.
  */
 
 export type LeetCodeErrorKind =

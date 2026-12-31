@@ -22,7 +22,7 @@ import {
   saveReminder,
   saveReminderSettings,
 } from '@/platforms/contests/reminders-cache';
-import type { ContestItem, ContestSnapshot } from '@/platforms/contests/types';
+import type { ContestFetchStatus, ContestItem, ContestSnapshot } from '@/platforms/contests/types';
 import type { PlatformId } from '@/types';
 
 type RemindersState = {
@@ -47,14 +47,17 @@ type RemindersState = {
   ) => Promise<boolean>;
   cancelReminder: (db: AppDatabase, contestKey: string) => Promise<void>;
   /**
-   * Reconciles persisted reminders against freshly fetched contest snapshots:
-   * - Reschedules reminders whose contest start time changed.
-   * - Cancels reminders for contests removed from a refreshed platform snapshot.
-   * - Preserves unaffected reminders untouched.
+   * Reconciles persisted reminders against contest snapshots using explicit
+   * fetch-result semantics:
+   * - `ok` (including an authoritative empty list): reschedules changed
+   *   contests and removes obsolete reminders.
+   * - `cached`, `error`, `timeout`, `malformed`: preserves existing reminders.
+   * - When `fetchStatus` is omitted, only non-empty snapshots are reconciled.
    */
   reconcileWithContests: (
     db: AppDatabase,
     snapshots: Partial<Record<PlatformId, ContestSnapshot>>,
+    fetchStatus?: Partial<Record<PlatformId, ContestFetchStatus | 'idle'>>,
   ) => Promise<void>;
   clearError: () => void;
 };
@@ -278,23 +281,30 @@ export function createRemindersStore(deps: RemindersStoreDeps) {
       });
     },
 
-    reconcileWithContests: async (db, snapshots) => {
+    reconcileWithContests: async (db, snapshots, fetchStatus) => {
       const current = Object.values(get().reminders);
       for (const reminder of current) {
         const snapshot = snapshots[reminder.platform];
-        // Only reconcile against a non-empty, authoritative refreshed feed so a
-        // transiently empty response never wipes out scheduled user reminders.
-        if (!snapshot || snapshot.contests.length === 0) continue;
+        if (!snapshot) continue;
+
+        const status = fetchStatus?.[reminder.platform];
+        if (fetchStatus !== undefined) {
+          // Explicit status provided: reconcile ONLY on authoritative `ok`
+          // (including an authoritative empty contest list).
+          if (status !== 'ok') continue;
+        } else if (snapshot.contests.length === 0) {
+          // Conservative fallback when caller did not provide fetch status.
+          continue;
+        }
 
         const match = snapshot.contests.find((c) => c.id === reminder.contestId);
         if (!match) {
-          // Contest was removed/cancelled from the refreshed feed.
+          // Contest was removed/cancelled from the authoritative refreshed feed.
           await get().cancelReminder(db, reminder.contestKey);
           continue;
         }
 
         if (match.startAtUtc !== reminder.startAtUtc || match.name !== reminder.contestName) {
-          // Start time or name changed: reschedule with updated info.
           const newNotifyAt = computeReminderTimeUtc(
             match.startAtUtc,
             reminder.leadMinutes,

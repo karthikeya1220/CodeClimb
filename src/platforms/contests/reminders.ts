@@ -18,14 +18,12 @@ export const DEFAULT_REMINDER_SETTINGS: ReminderSettings = {
   enabled: false,
   defaultLeadMinutes: 60,
   platforms: {
-    codeforces: true,
     leetcode: true,
-    codechef: true,
   },
 };
 
 export interface ContestReminder {
-  /** `${platform}:${contestId}` */
+  /** `leetcode:<contestId>` */
   contestKey: string;
   platform: PlatformId;
   contestId: string;
@@ -53,17 +51,6 @@ export function formatReminderLead(leadMinutes: ReminderLeadMinutes): string {
       return '1 hour';
     case 15:
       return '15 minutes';
-  }
-}
-
-function platformDisplayName(platform: PlatformId): string {
-  switch (platform) {
-    case 'codeforces':
-      return 'Codeforces';
-    case 'leetcode':
-      return 'LeetCode';
-    case 'codechef':
-      return 'CodeChef';
   }
 }
 
@@ -101,7 +88,7 @@ export function buildReminderContent(
 } {
   return {
     title: 'Contest starting soon',
-    body: `${platformDisplayName(platform)}: ${contestName} — starts in ${formatReminderLead(leadMinutes)}.`,
+    body: `LeetCode: ${contestName} — starts in ${formatReminderLead(leadMinutes)}.`,
     data: {
       route: '/contests',
       platform,

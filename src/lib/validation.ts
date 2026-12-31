@@ -85,16 +85,6 @@ export const USERNAME_RULES: Record<PlatformId, { pattern: RegExp; hint: string;
       hint: '2-30 letters, numbers, dots, dashes or underscores',
       label: 'LeetCode username',
     },
-    codeforces: {
-      pattern: /^[A-Za-z0-9_-]{3,24}$/,
-      hint: '3-24 letters, numbers, dashes or underscores',
-      label: 'Codeforces handle',
-    },
-    codechef: {
-      pattern: /^[A-Za-z0-9_]{3,20}$/,
-      hint: '3-20 letters, numbers or underscores',
-      label: 'CodeChef username',
-    },
   };
 
 export function validateUsername(platform: PlatformId, raw: string): ValidationResult {
@@ -140,7 +130,7 @@ export function validateGoalTarget(goalType: GoalType, value: number): Validatio
   return { ok: true, value: String(value) };
 }
 
-/** The milestones every new account starts with (task-specified defaults). */
+/** Default milestone for new LeetCode accounts. */
 export const DEFAULT_MILESTONES: readonly {
   platform: PlatformId;
   goalType: GoalType;
@@ -153,11 +143,4 @@ export const DEFAULT_MILESTONES: readonly {
     targetValue: 500,
     label: '500 solved problems',
   },
-  {
-    platform: 'codeforces',
-    goalType: 'rating',
-    targetValue: 1400,
-    label: 'Specialist (1400 rating)',
-  },
-  { platform: 'codechef', goalType: 'stars', targetValue: 4, label: '4-star rating' },
 ];

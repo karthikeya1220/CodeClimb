@@ -1,20 +1,16 @@
 import type { PlatformConnection } from '@/types';
 
 /**
- * SAMPLE DATA — used only to render the Profile screen.
- *
- * `connected: false` is the real placeholder state: no platform credentials
- * are stored and no platform API is called anywhere in this milestone.
+ * SAMPLE DATA — retained only as a minimal shape reference.
+ * Real identity and LeetCode account data come from Supabase Auth + SQLite.
  */
 export const PROFILE_FIXTURE = {
-  displayName: 'Arjun Mehta',
-  handle: 'arjunm',
-  memberSince: 'August 2025',
-  longestStreak: 31,
-  totalSolved: 428,
+  displayName: 'Climber',
+  handle: 'climber',
+  memberSince: '2026',
+  longestStreak: 0,
+  totalSolved: 0,
   connections: [
     { platform: 'leetcode', handle: null, connected: false },
-    { platform: 'codeforces', handle: null, connected: false },
-    { platform: 'codechef', handle: null, connected: false },
   ] satisfies PlatformConnection[],
 };

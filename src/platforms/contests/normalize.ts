@@ -1,14 +1,12 @@
 import type { ContestItem, ContestPhase } from './types';
 
-export const MAX_PAST_CONTESTS_PER_PLATFORM = 20;
+export const MAX_PAST_CONTESTS = 20;
 
 const ALLOWED_CONTEST_HOSTS: Record<string, string[]> = {
-  codeforces: ['codeforces.com'],
   leetcode: ['leetcode.com'],
-  codechef: ['www.codechef.com', 'codechef.com'],
 };
 
-/** Validates that a contest URL is HTTPS and points to the expected platform host. */
+/** Validates that a contest URL is HTTPS and points to LeetCode. */
 export function isSafeContestUrl(platform: string, url: string | null | undefined): boolean {
   if (!url) return false;
   try {
@@ -78,7 +76,7 @@ export function formatCountdown(targetMs: number, nowMs: number): string | null 
   return `${minutes}m ${seconds}s`;
 }
 
-/** Formats duration in seconds cleanly (`2h 00m`, `1h 30m`, `45m`). */
+/** Formats duration in seconds cleanly (`1h 30m`, `45m`). */
 export function formatDuration(durationSeconds: number): string {
   if (!Number.isFinite(durationSeconds) || durationSeconds <= 0) {
     return '—';
@@ -90,14 +88,11 @@ export function formatDuration(durationSeconds: number): string {
   return `${hours}h ${String(minutes).padStart(2, '0')}m`;
 }
 
-/**
- * Retains all upcoming & ongoing contests and caps past contests to the most
- * recent `maxPast` entries so mobile payloads stay small.
- */
+/** Retains all upcoming/ongoing contests and caps past contests to `maxPast`. */
 export function trimContestHistory(
   items: ContestItem[],
   nowMs: number,
-  maxPast = MAX_PAST_CONTESTS_PER_PLATFORM,
+  maxPast = MAX_PAST_CONTESTS,
 ): ContestItem[] {
   const deduped = deduplicateContests(items);
   const active: ContestItem[] = [];

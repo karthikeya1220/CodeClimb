@@ -6,8 +6,8 @@
  * data source can be swapped without touching the screens.
  */
 
-/** Judge platforms CodeClimb tracks. */
-export type PlatformId = 'leetcode' | 'codeforces' | 'codechef';
+/** Supported platform (CodeClimb is a dedicated LeetCode companion). */
+export type PlatformId = 'leetcode';
 
 export type Difficulty = 'easy' | 'medium' | 'hard';
 

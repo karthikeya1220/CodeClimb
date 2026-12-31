@@ -62,8 +62,6 @@ export const Colors = {
 
     /* Platform identity (restrained) */
     leetcode: '#D2A055',
-    codeforces: '#7FA9DA',
-    codechef: '#D08377',
   },
   light: {
     /* Surfaces */
@@ -111,8 +109,6 @@ export const Colors = {
 
     /* Platform identity (restrained) */
     leetcode: '#A9761B',
-    codeforces: '#3E6FA8',
-    codechef: '#A4453A',
   },
 };
 

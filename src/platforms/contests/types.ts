@@ -4,8 +4,15 @@ export type ContestPhase = 'upcoming' | 'ongoing' | 'past';
 
 export type ContestDataSource = 'official_api' | 'unofficial_graphql' | 'unofficial_json';
 
+/**
+ * Explicit outcome of the latest contest load attempt, used so reminder
+ * reconciliation can distinguish an authoritative empty list (`ok`) from
+ * stale cache (`cached`) or failures (`error`, `timeout`, `malformed`).
+ */
+export type ContestFetchStatus = 'ok' | 'cached' | 'error' | 'timeout' | 'malformed';
+
 export interface ContestItem {
-  /** Stable platform-scoped ID (e.g. `2306`, `biweekly-contest-199`, `START272`). */
+  /** Stable platform-scoped ID (e.g. `biweekly-contest-199`). */
   id: string;
   platform: PlatformId;
   name: string;

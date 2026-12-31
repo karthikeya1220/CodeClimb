@@ -1,36 +1,47 @@
 import { create } from 'zustand';
 
 import type { AppDatabase } from '@/db';
-import { fetchCodeChefContests } from '@/platforms/codechef/contests';
-import { fetchCodeforcesContests } from '@/platforms/codeforces/contests';
 import { loadContestSnapshot, saveContestSnapshot } from '@/platforms/contests/cache';
-import type { ContestSnapshot } from '@/platforms/contests/types';
+import type { ContestFetchStatus, ContestSnapshot } from '@/platforms/contests/types';
 import { fetchLeetCodeContests } from '@/platforms/leetcode/contests';
 import type { PlatformId } from '@/types';
-
-const PLATFORMS: readonly PlatformId[] = ['codeforces', 'leetcode', 'codechef'];
 
 export interface PlatformContestState {
   snapshot: ContestSnapshot | null;
   loading: boolean;
   fromCache: boolean;
   error: string | null;
+  /** Explicit result of the most recent load attempt. */
+  lastFetchStatus: 'idle' | ContestFetchStatus;
 }
 
 export interface ContestsFetchDeps {
-  codeforces: () => Promise<ContestSnapshot>;
   leetcode: () => Promise<ContestSnapshot>;
-  codechef: () => Promise<ContestSnapshot>;
 }
 
 const DEFAULT_DEPS: ContestsFetchDeps = {
-  codeforces: () => fetchCodeforcesContests(),
   leetcode: () => fetchLeetCodeContests(),
-  codechef: () => fetchCodeChefContests(),
 };
 
 function emptySlice(): PlatformContestState {
-  return { snapshot: null, loading: false, fromCache: false, error: null };
+  return {
+    snapshot: null,
+    loading: false,
+    fromCache: false,
+    error: null,
+    lastFetchStatus: 'idle',
+  };
+}
+
+export function classifyContestFetchError(cause: unknown): 'timeout' | 'malformed' | 'error' {
+  const message = cause instanceof Error ? cause.message : String(cause ?? '');
+  if (/timed out|timeout|abort/i.test(message)) {
+    return 'timeout';
+  }
+  if (/malformed|incomplete|invalid|unexpected/i.test(message)) {
+    return 'malformed';
+  }
+  return 'error';
 }
 
 type ContestsStoreState = {
@@ -38,63 +49,51 @@ type ContestsStoreState = {
   hydrated: boolean;
 
   hydrate: (db: AppDatabase) => Promise<void>;
-  refreshPlatform: (db: AppDatabase, platform: PlatformId) => Promise<boolean>;
+  refreshPlatform: (db: AppDatabase, platform?: PlatformId) => Promise<boolean>;
   refreshAll: (db: AppDatabase) => Promise<void>;
 };
 
 export function createContestsStore(deps: ContestsFetchDeps = DEFAULT_DEPS) {
-  const epochs: Record<PlatformId, number> = {
-    codeforces: 0,
-    leetcode: 0,
-    codechef: 0,
-  };
+  let epoch = 0;
 
   return create<ContestsStoreState>((set, get) => ({
     platforms: {
-      codeforces: emptySlice(),
       leetcode: emptySlice(),
-      codechef: emptySlice(),
     },
     hydrated: false,
 
     hydrate: async (db) => {
-      const results = await Promise.all(
-        PLATFORMS.map(async (platform) => {
-          try {
-            return { platform, snapshot: await loadContestSnapshot(db, platform) };
-          } catch {
-            return { platform, snapshot: null };
-          }
-        }),
-      );
+      let snapshot: ContestSnapshot | null = null;
+      try {
+        snapshot = await loadContestSnapshot(db, 'leetcode');
+      } catch {
+        snapshot = null;
+      }
 
       set((state) => {
         const next = { ...state.platforms };
-        for (const { platform, snapshot } of results) {
-          if (snapshot && !next[platform].snapshot) {
-            next[platform] = {
-              ...next[platform],
-              snapshot,
-              fromCache: true,
-            };
-          }
+        if (snapshot && !next.leetcode.snapshot) {
+          next.leetcode = {
+            ...next.leetcode,
+            snapshot,
+            fromCache: true,
+            lastFetchStatus: 'cached',
+          };
         }
         return { platforms: next, hydrated: true };
       });
     },
 
-    refreshPlatform: async (db, platform) => {
-      // Single-flight guard per platform.
-      if (get().platforms[platform].loading) {
+    refreshPlatform: async (db) => {
+      if (get().platforms.leetcode.loading) {
         return false;
       }
-      const epoch = ++epochs[platform];
+      const myEpoch = ++epoch;
 
       set((state) => ({
         platforms: {
-          ...state.platforms,
-          [platform]: {
-            ...state.platforms[platform],
+          leetcode: {
+            ...state.platforms.leetcode,
             loading: true,
             error: null,
           },
@@ -102,45 +101,45 @@ export function createContestsStore(deps: ContestsFetchDeps = DEFAULT_DEPS) {
       }));
 
       try {
-        const snapshot = await deps[platform]();
-        if (epoch !== epochs[platform]) {
+        const snapshot = await deps.leetcode();
+        if (myEpoch !== epoch) {
           return false;
         }
         await saveContestSnapshot(db, snapshot);
-        if (epoch !== epochs[platform]) {
+        if (myEpoch !== epoch) {
           return false;
         }
 
-        set((state) => ({
+        set({
           platforms: {
-            ...state.platforms,
-            [platform]: {
+            leetcode: {
               snapshot,
               loading: false,
               fromCache: false,
               error: null,
+              lastFetchStatus: 'ok',
             },
           },
-        }));
+        });
         return true;
       } catch (cause) {
-        if (epoch !== epochs[platform]) {
+        if (myEpoch !== epoch) {
           return false;
         }
         const message =
-          cause instanceof Error ? cause.message : `Could not fetch ${platform} contests.`;
+          cause instanceof Error ? cause.message : 'Could not fetch LeetCode contests.';
+        const status = classifyContestFetchError(cause);
 
-        // Preserve any previously cached snapshot on failure.
         set((state) => {
-          const prev = state.platforms[platform];
+          const prev = state.platforms.leetcode;
           return {
             platforms: {
-              ...state.platforms,
-              [platform]: {
+              leetcode: {
                 ...prev,
                 loading: false,
                 fromCache: prev.snapshot !== null,
                 error: message,
+                lastFetchStatus: status,
               },
             },
           };
@@ -150,8 +149,7 @@ export function createContestsStore(deps: ContestsFetchDeps = DEFAULT_DEPS) {
     },
 
     refreshAll: async (db) => {
-      // Independent concurrent fetches — one platform failure never blocks the others.
-      await Promise.allSettled(PLATFORMS.map((platform) => get().refreshPlatform(db, platform)));
+      await get().refreshPlatform(db, 'leetcode');
     },
   }));
 }

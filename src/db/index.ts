@@ -14,7 +14,7 @@ export type AppDatabase = Pick<
   'runAsync' | 'getFirstAsync' | 'getAllAsync' | 'withTransactionAsync'
 >;
 
-const DATABASE_VERSION = 8;
+const DATABASE_VERSION = 9;
 
 /**
  * Runs before `SQLiteProvider` renders the app. Bump `DATABASE_VERSION` and add
@@ -151,6 +151,18 @@ export async function migrateDatabase(db: SQLite.SQLiteDatabase): Promise<void> 
         captured_at TEXT NOT NULL,
         PRIMARY KEY (user_id, platform, snapshot_date)
       );
+    `);
+  }
+
+  if (current <= 8) {
+    // v9: Remove obsolete client-side cache tables after transitioning
+    // CodeClimb to a dedicated LeetCode companion. All LeetCode, contest,
+    // reminder, snapshot, settings, and offline-queue tables are preserved.
+    await db.execAsync(`
+      DROP TABLE IF EXISTS codeforces_cache;
+      DROP TABLE IF EXISTS codechef_cache;
+      DELETE FROM contest_cache WHERE platform != 'leetcode';
+      DELETE FROM contest_reminders WHERE platform != 'leetcode';
     `);
   }
 
