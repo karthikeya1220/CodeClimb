@@ -1,27 +1,35 @@
 # CodeClimb
 
-A cross-platform, offline-first competitive programming companion for **Android** and **iOS**
-tracking **Codeforces**, **LeetCode**, and **CodeChef** progress, contests, local reminders,
-deterministic daily practice recommendations, and skill analytics.
+A dedicated, offline-first **LeetCode** companion for **Android** and **iOS** with a
+light-first **Soft Modern Luxury** design.
+
+Track solved counts (Easy / Medium / Hard), contest rating and ranking, daily practice goals,
+streaks, upcoming LeetCode contests, local reminders, deterministic daily recommendations, and
+historical progress snapshots.
 
 Built with **Expo SDK 58**, **Expo Router**, **TypeScript (strict)**, **Zustand**,
-**Expo SQLite (v8)**, **TanStack Query**, **Supabase Auth + Postgres (RLS)**, and
+**Expo SQLite (v9)**, **TanStack Query**, **Supabase Auth + Postgres (RLS)**, and
 **expo-notifications** (local only).
 
 ## Features
 
 - **Authentication & Onboarding:** Email/password auth, session restore, password reset,
-  onboarding flow, and platform account linking with owner-only Supabase RLS.
-- **Platform Integrations:**
-  - **Codeforces:** Official public API (`user.info`, `user.rating`, `user.status`, `contest.list`).
-  - **LeetCode:** Undocumented public GraphQL (`matchedUser`, `userContestRanking`, `recentAcSubmissionList`, `allContests`).
-  - **CodeChef:** Honest manual stats entry (no public unauthenticated JSON API) + undocumented public JSON contest list.
-- **Unified Dashboard:** Separate per-platform ratings and solved counts, LeetCode difficulty breakdown, merged recent accepted activity with validated links, and data freshness indicators.
-- **Contests & Local Reminders:** UTC-to-local schedule, platform/phase filters, shared 1s countdown clock, and local-only reminders (`24h`, `1h`, `15m` before) with OS reconciliation.
-- **Daily Recommendations:** Deterministic, offline, explainable recommendations grounded in real synced data (no AI).
-- **Skill Analytics & Snapshots:** Codeforces tag estimates (minimum evidence thresholds), platform-native difficulty bands, 14-day local-calendar activity chart, and daily SQLite snapshots.
+  3-step onboarding flow, and LeetCode username linking with owner-only Supabase RLS.
+- **LeetCode Integration:** Undocumented public GraphQL (`matchedUser`, `userContestRanking`,
+  `recentAcSubmissionList`, `allContests`). Cached locally in SQLite for offline access.
+- **Home Dashboard:** Today's practice ring, streak/weekly/rating summary, recommended next
+  action, Easy/Medium/Hard breakdown, recent accepted submissions, next contest, and on-demand sync.
+- **Practice & Recommendations:** Deterministic, offline, explainable recommendations grounded
+  in synced LeetCode data (no AI; no fabricated topic tags or failed attempts), plus a clearly
+  labeled sample problem catalog.
+- **Contests & Local Reminders:** UTC-to-local LeetCode contest schedule, Upcoming/Ongoing/Past
+  filters, shared 1s countdown clock, and local-only reminders (`24h`, `1h`, `15m` before) with
+  OS reconciliation.
+- **Progress & History:** Difficulty split, contest rating/ranking, 14-day local-calendar activity
+  bar chart, streaks, daily SQLite `progress_snapshots`, and honest data limitation notes.
 
-> All manually linked platform accounts remain **`Ownership unverified`** until a server-side challenge-response verification flow is added.
+> Linking a LeetCode username does **not** prove account ownership; accounts remain
+> **`Ownership unverified`** until a server-side challenge-response verification flow is added.
 
 ## Setup
 
@@ -70,7 +78,7 @@ npx eas-cli@latest build --profile production
 npx tsc --noEmit        # strict TypeScript
 npx expo lint           # ESLint
 npx prettier --check .  # formatting
-npx jest                # 18 suites, 97 unit tests
+npx jest                # unit tests
 npx expo-doctor         # project / dependency health
 npx expo export --platform android --platform ios
 ```
@@ -79,22 +87,21 @@ npx expo export --platform android --platform ios
 
 ```text
 src/
-  analytics/          pure skill analytics engine + daily SQLite snapshots
+  analytics/          pure LeetCode progress engine + daily SQLite snapshots
   app/                Expo Router routes
     (auth)/           login, register, reset-password
-    (tabs)/           Home, Practice, Contests, Upsolve, Profile
-    accounts.tsx      link/edit/disconnect platform accounts
-    analytics.tsx     dedicated skill analytics screen
-    onboarding.tsx    3-step onboarding flow
-  components/         reusable UI components & platform cards
-  constants/theme.ts  dark-first design tokens
-  db/                 SQLite open + forward-only migrations (v1–v8)
-  fixtures/           clearly labeled Task 001 sample fixtures
+    (tabs)/           Home, Practice, Contests, Progress, Profile
+    accounts.tsx      link/edit/disconnect LeetCode account
+    onboarding.tsx    3-step LeetCode-only onboarding flow
+  components/         reusable UI components, Soft Modern Luxury surfaces & LeetCode card
+  constants/theme.ts  light-first Soft Modern Luxury design tokens
+  db/                 SQLite open + forward-only migrations (v1–v9)
+  fixtures/           clearly labeled sample fixtures
   lib/                Supabase client, validation, error mapping
   offline/            SQLite cache, pending queue, conflict-aware sync
-  platforms/          independent Codeforces, LeetCode, CodeChef & contest adapters
-  recommendations/    deterministic daily practice engine
-  store/              Zustand stores
+  platforms/          LeetCode GraphQL adapter, contest normalization & local reminders
+  recommendations/    deterministic LeetCode daily practice engine
+  store/              Zustand stores (auth, data, settings, leetcode, contests, reminders)
 supabase/
   migrations/         version-controlled Postgres migrations
   tests/              local PostgreSQL RLS isolation test suite

@@ -3,8 +3,10 @@
  *
  * `expo-sqlite` is a native module and cannot run under Jest, so the offline
  * layer is exercised against this fake instead. It implements exactly the SQL
- * statements issued by `src/db/index.ts` (v2), `src/offline/cache.ts` and
- * `src/offline/queue.ts`, with the same row shapes and affected-row semantics.
+ * statements issued by `src/db/index.ts` (v9), `src/offline/cache.ts`,
+ * `src/offline/queue.ts`, `src/platforms/leetcode/cache.ts`,
+ * `src/platforms/contests/cache.ts`, `src/platforms/contests/reminders-cache.ts`,
+ * and `src/analytics/snapshots.ts`.
  *
  * If a query doesn't match a known pattern the fake throws — tests fail loudly
  * rather than silently passing against a no-op.
@@ -20,9 +22,7 @@ export interface FakeDb {
   /** Test helper: raw row access for assertions. */
   _rows: {
     cache: Map<string, { payload: string; fetched_at: string }>;
-    codeforces: Map<string, { payload: string; last_synced_at: string }>;
     leetcode: Map<string, { payload: string; last_synced_at: string }>;
-    codechef: Map<string, { payload: string; last_updated_at: string }>;
     contests: Map<string, { payload: string; fetched_at: string }>;
     reminders: Map<string, Record<string, unknown>>;
     reminderSettings: { payload: string; updated_at: string } | null;
@@ -48,9 +48,7 @@ function now(): string {
 
 export function createFakeDb(): FakeDb {
   const cache = new Map<string, { payload: string; fetched_at: string }>();
-  const codeforces = new Map<string, { payload: string; last_synced_at: string }>();
   const leetcode = new Map<string, { payload: string; last_synced_at: string }>();
-  const codechef = new Map<string, { payload: string; last_updated_at: string }>();
   const contests = new Map<string, { payload: string; fetched_at: string }>();
   const reminders = new Map<string, Record<string, unknown>>();
   let reminderSettings: { payload: string; updated_at: string } | null = null;
@@ -63,9 +61,7 @@ export function createFakeDb(): FakeDb {
   return {
     _rows: {
       cache,
-      codeforces,
       leetcode,
-      codechef,
       contests,
       reminders,
       get reminderSettings() {
@@ -96,36 +92,6 @@ export function createFakeDb(): FakeDb {
         return { lastInsertRowId: 0, changes };
       }
 
-      // --- codeforces_cache upsert / delete ------------------------------
-      if (sql.includes('INSERT INTO codeforces_cache')) {
-        const [userId, handleKey, payload, lastSyncedAt] = params as [
-          string,
-          string,
-          string,
-          string,
-        ];
-        codeforces.set(cacheKey(userId, handleKey), { payload, last_synced_at: lastSyncedAt });
-        return { lastInsertRowId: 0, changes: 1 };
-      }
-
-      if (sql.includes('DELETE FROM codeforces_cache WHERE user_id = ? AND handle_key = ?')) {
-        const [userId, handleKey] = params as [string, string];
-        const deleted = codeforces.delete(cacheKey(userId, handleKey));
-        return { lastInsertRowId: 0, changes: deleted ? 1 : 0 };
-      }
-
-      if (sql.includes('DELETE FROM codeforces_cache WHERE user_id = ?')) {
-        const [userId] = params as [string];
-        let changes = 0;
-        for (const key of [...codeforces.keys()]) {
-          if (key.startsWith(`${userId}|`)) {
-            codeforces.delete(key);
-            changes += 1;
-          }
-        }
-        return { lastInsertRowId: 0, changes };
-      }
-
       // --- leetcode_cache upsert / delete --------------------------------
       if (sql.includes('INSERT INTO leetcode_cache')) {
         const [userId, usernameKey, payload, lastSyncedAt] = params as [
@@ -150,36 +116,6 @@ export function createFakeDb(): FakeDb {
         for (const key of [...leetcode.keys()]) {
           if (key.startsWith(`${userId}|`)) {
             leetcode.delete(key);
-            changes += 1;
-          }
-        }
-        return { lastInsertRowId: 0, changes };
-      }
-
-      // --- codechef_cache upsert / delete --------------------------------
-      if (sql.includes('INSERT INTO codechef_cache')) {
-        const [userId, usernameKey, payload, lastUpdatedAt] = params as [
-          string,
-          string,
-          string,
-          string,
-        ];
-        codechef.set(cacheKey(userId, usernameKey), { payload, last_updated_at: lastUpdatedAt });
-        return { lastInsertRowId: 0, changes: 1 };
-      }
-
-      if (sql.includes('DELETE FROM codechef_cache WHERE user_id = ? AND username_key = ?')) {
-        const [userId, usernameKey] = params as [string, string];
-        const deleted = codechef.delete(cacheKey(userId, usernameKey));
-        return { lastInsertRowId: 0, changes: deleted ? 1 : 0 };
-      }
-
-      if (sql.includes('DELETE FROM codechef_cache WHERE user_id = ?')) {
-        const [userId] = params as [string];
-        let changes = 0;
-        for (const key of [...codechef.keys()]) {
-          if (key.startsWith(`${userId}|`)) {
-            codechef.delete(key);
             changes += 1;
           }
         }
@@ -331,54 +267,34 @@ export function createFakeDb(): FakeDb {
     },
 
     async getFirstAsync<T>(sql: string, ...params: unknown[]): Promise<T | null> {
-      // --- cache read ------------------------------------------------------
       if (sql.includes('FROM server_cache WHERE user_id = ? AND entity = ?')) {
         const [userId, entity] = params as [string, string];
         const row = cache.get(cacheKey(userId, entity));
         return row ? (row as unknown as T) : null;
       }
 
-      // --- codeforces_cache read -------------------------------------------
-      if (sql.includes('FROM codeforces_cache WHERE user_id = ? AND handle_key = ?')) {
-        const [userId, handleKey] = params as [string, string];
-        const row = codeforces.get(cacheKey(userId, handleKey));
-        return row ? (row as unknown as T) : null;
-      }
-
-      // --- leetcode_cache read ---------------------------------------------
       if (sql.includes('FROM leetcode_cache WHERE user_id = ? AND username_key = ?')) {
         const [userId, usernameKey] = params as [string, string];
         const row = leetcode.get(cacheKey(userId, usernameKey));
         return row ? (row as unknown as T) : null;
       }
 
-      // --- codechef_cache read ---------------------------------------------
-      if (sql.includes('FROM codechef_cache WHERE user_id = ? AND username_key = ?')) {
-        const [userId, usernameKey] = params as [string, string];
-        const row = codechef.get(cacheKey(userId, usernameKey));
-        return row ? (row as unknown as T) : null;
-      }
-
-      // --- contest_cache read ----------------------------------------------
       if (sql.includes('FROM contest_cache WHERE platform = ?')) {
         const [platform] = params as [string];
         const row = contests.get(platform);
         return row ? (row as unknown as T) : null;
       }
 
-      // --- reminder_settings read ------------------------------------------
       if (sql.includes('FROM reminder_settings WHERE id = 1')) {
         return reminderSettings ? (reminderSettings as unknown as T) : null;
       }
 
-      // --- pending_ops by id ----------------------------------------------
       if (sql.includes('SELECT * FROM pending_ops WHERE id = ?')) {
         const [id] = params as [number];
         const row = ops.find((op) => op.id === id);
         return row ? (row as unknown as T) : null;
       }
 
-      // --- unsynced count --------------------------------------------------
       if (sql.includes('COUNT(*) AS n FROM pending_ops')) {
         const [userId] = params as [string];
         const n = ops.filter(
@@ -387,21 +303,18 @@ export function createFakeDb(): FakeDb {
         return { n } as unknown as T;
       }
 
-      // --- PRAGMA user_version (migrateDatabase) --------------------------
       if (sql.includes('PRAGMA user_version')) {
-        return { user_version: 2 } as unknown as T;
+        return { user_version: 9 } as unknown as T;
       }
 
       throw new Error(`FakeDb: unhandled getFirstAsync SQL: ${sql}`);
     },
 
     async getAllAsync<T>(sql: string, ...params: unknown[]): Promise<T[]> {
-      // --- contest_reminders list ------------------------------------------
       if (sql.includes('FROM contest_reminders')) {
         return [...reminders.values()] as unknown as T[];
       }
 
-      // --- progress_snapshots list -----------------------------------------
       if (sql.includes('FROM progress_snapshots WHERE user_id = ? AND platform = ?')) {
         const [userId, platform] = params as [string, string];
         return [...snapshots.values()]
@@ -420,7 +333,6 @@ export function createFakeDb(): FakeDb {
           ) as unknown as T[];
       }
 
-      // --- pending_ops list ------------------------------------------------
       if (sql.includes('FROM pending_ops WHERE user_id = ? AND status = ?')) {
         const [userId, status] = params as [string, string];
         return ops
@@ -435,7 +347,6 @@ export function createFakeDb(): FakeDb {
           .sort((a, b) => a.id - b.id) as unknown as T[];
       }
 
-      // --- settings read (Task 001 surface, if a test touches it) ---------
       if (sql.includes('FROM settings')) {
         return [] as unknown as T[];
       }

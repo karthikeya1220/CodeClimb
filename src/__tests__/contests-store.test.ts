@@ -1,31 +1,21 @@
 import type { ContestSnapshot } from '@/platforms/contests/types';
-import { createContestsStore } from '@/store/contests';
+import { classifyContestFetchError, createContestsStore } from '@/store/contests';
 import { createFakeDb } from './helpers/fake-db';
 
-function makeSnapshot(platform: ContestSnapshot['platform'], name: string): ContestSnapshot {
+function makeSnapshot(name: string): ContestSnapshot {
   return {
-    platform,
-    source:
-      platform === 'codeforces'
-        ? 'official_api'
-        : platform === 'leetcode'
-          ? 'unofficial_graphql'
-          : 'unofficial_json',
+    platform: 'leetcode',
+    source: 'unofficial_graphql',
     contests: [
       {
-        id: `${platform}-1`,
-        platform,
+        id: 'weekly-contest-500',
+        platform: 'leetcode',
         name,
         startAtUtc: '2027-01-10T12:00:00.000Z',
-        endAtUtc: '2027-01-10T14:00:00.000Z',
-        durationSeconds: 7200,
-        url: null,
-        source:
-          platform === 'codeforces'
-            ? 'official_api'
-            : platform === 'leetcode'
-              ? 'unofficial_graphql'
-              : 'unofficial_json',
+        endAtUtc: '2027-01-10T13:30:00.000Z',
+        durationSeconds: 5400,
+        url: 'https://leetcode.com/contest/weekly-contest-500/',
+        source: 'unofficial_graphql',
         fetchedAt: '2026-12-30T10:00:00.000Z',
       },
     ],
@@ -33,75 +23,93 @@ function makeSnapshot(platform: ContestSnapshot['platform'], name: string): Cont
   };
 }
 
-describe('contests store', () => {
-  it('fetches platforms independently so one failure does not break the others', async () => {
-    const db = createFakeDb();
-    const store = createContestsStore({
-      codeforces: jest.fn(async () => makeSnapshot('codeforces', 'Hello 2027')),
-      leetcode: jest.fn(async () => {
-        throw new Error('LeetCode outage');
-      }),
-      codechef: jest.fn(async () => makeSnapshot('codechef', 'Starters 272')),
-    });
-
-    await store.getState().refreshAll(db);
-
-    expect(store.getState().platforms.codeforces.snapshot?.contests[0].name).toBe('Hello 2027');
-    expect(store.getState().platforms.codeforces.error).toBeNull();
-    expect(store.getState().platforms.leetcode.snapshot).toBeNull();
-    expect(store.getState().platforms.leetcode.error).toBe('LeetCode outage');
-    expect(store.getState().platforms.codechef.snapshot?.contests[0].name).toBe('Starters 272');
-  });
-
+describe('contests store (LeetCode-only)', () => {
   it('hydrates cache-first and preserves previous snapshot when refresh fails', async () => {
     const db = createFakeDb();
     const store1 = createContestsStore({
-      codeforces: jest.fn(async () => makeSnapshot('codeforces', 'Cached CF')),
-      leetcode: jest.fn(async () => makeSnapshot('leetcode', 'Cached LC')),
-      codechef: jest.fn(async () => makeSnapshot('codechef', 'Cached CC')),
+      leetcode: jest.fn(async () => makeSnapshot('Cached Weekly 500')),
     });
     await store1.getState().refreshAll(db);
 
     const store2 = createContestsStore({
-      codeforces: jest.fn(async () => {
+      leetcode: jest.fn(async () => {
         throw new Error('Offline');
       }),
-      leetcode: jest.fn(async () => makeSnapshot('leetcode', 'Cached LC')),
-      codechef: jest.fn(async () => makeSnapshot('codechef', 'Cached CC')),
     });
     await store2.getState().hydrate(db);
-    expect(store2.getState().platforms.codeforces.fromCache).toBe(true);
-    expect(store2.getState().platforms.codeforces.snapshot?.contests[0].name).toBe('Cached CF');
+    expect(store2.getState().platforms.leetcode.fromCache).toBe(true);
+    expect(store2.getState().platforms.leetcode.lastFetchStatus).toBe('cached');
+    expect(store2.getState().platforms.leetcode.snapshot?.contests[0].name).toBe(
+      'Cached Weekly 500',
+    );
 
-    await store2.getState().refreshPlatform(db, 'codeforces');
-    expect(store2.getState().platforms.codeforces.error).toBe('Offline');
-    expect(store2.getState().platforms.codeforces.fromCache).toBe(true);
-    expect(store2.getState().platforms.codeforces.snapshot?.contests[0].name).toBe('Cached CF');
+    await store2.getState().refreshPlatform(db, 'leetcode');
+    expect(store2.getState().platforms.leetcode.error).toBe('Offline');
+    expect(store2.getState().platforms.leetcode.lastFetchStatus).toBe('error');
+    expect(store2.getState().platforms.leetcode.fromCache).toBe(true);
+    expect(store2.getState().platforms.leetcode.snapshot?.contests[0].name).toBe(
+      'Cached Weekly 500',
+    );
   });
 
-  it('prevents duplicate concurrent refreshes per platform', async () => {
+  it('classifies ok, timeout, malformed, and generic errors explicitly', async () => {
+    expect(classifyContestFetchError(new Error('LeetCode contests request timed out.'))).toBe(
+      'timeout',
+    );
+    expect(classifyContestFetchError(new Error('Malformed LeetCode contest response.'))).toBe(
+      'malformed',
+    );
+    expect(classifyContestFetchError(new Error('Network down'))).toBe('error');
+
+    const db = createFakeDb();
+    const okStore = createContestsStore({
+      leetcode: jest.fn(async () => ({
+        platform: 'leetcode' as const,
+        source: 'unofficial_graphql' as const,
+        contests: [],
+        fetchedAt: '2026-12-30T10:00:00.000Z',
+      })),
+    });
+    await okStore.getState().refreshPlatform(db, 'leetcode');
+    expect(okStore.getState().platforms.leetcode.lastFetchStatus).toBe('ok');
+    expect(okStore.getState().platforms.leetcode.snapshot?.contests).toEqual([]);
+
+    const timeoutStore = createContestsStore({
+      leetcode: jest.fn(async () => {
+        throw new Error('LeetCode contests request timed out.');
+      }),
+    });
+    await timeoutStore.getState().refreshPlatform(db, 'leetcode');
+    expect(timeoutStore.getState().platforms.leetcode.lastFetchStatus).toBe('timeout');
+
+    const malformedStore = createContestsStore({
+      leetcode: jest.fn(async () => {
+        throw new Error('Malformed LeetCode contest response.');
+      }),
+    });
+    await malformedStore.getState().refreshPlatform(db, 'leetcode');
+    expect(malformedStore.getState().platforms.leetcode.lastFetchStatus).toBe('malformed');
+  });
+
+  it('prevents duplicate concurrent refreshes', async () => {
     const db = createFakeDb();
     let release!: () => void;
     const gate = new Promise<void>((resolve) => {
       release = resolve;
     });
-    const codeforces = jest.fn(async () => {
+    const leetcode = jest.fn(async () => {
       await gate;
-      return makeSnapshot('codeforces', 'CF');
+      return makeSnapshot('Weekly 500');
     });
-    const store = createContestsStore({
-      codeforces,
-      leetcode: jest.fn(async () => makeSnapshot('leetcode', 'LC')),
-      codechef: jest.fn(async () => makeSnapshot('codechef', 'CC')),
-    });
+    const store = createContestsStore({ leetcode });
 
-    const p1 = store.getState().refreshPlatform(db, 'codeforces');
-    const p2 = store.getState().refreshPlatform(db, 'codeforces');
+    const p1 = store.getState().refreshPlatform(db, 'leetcode');
+    const p2 = store.getState().refreshPlatform(db, 'leetcode');
     release();
 
     const [r1, r2] = await Promise.all([p1, p2]);
     expect(r1).toBe(true);
     expect(r2).toBe(false);
-    expect(codeforces).toHaveBeenCalledTimes(1);
+    expect(leetcode).toHaveBeenCalledTimes(1);
   });
 });

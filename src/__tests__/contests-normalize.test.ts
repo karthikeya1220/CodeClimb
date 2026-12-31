@@ -11,28 +11,30 @@ import type { ContestItem } from '@/platforms/contests/types';
 
 function makeContest(overrides: Partial<ContestItem>): ContestItem {
   return {
-    id: '1',
-    platform: 'codeforces',
-    name: 'Test Contest',
+    id: 'weekly-contest-500',
+    platform: 'leetcode',
+    name: 'Weekly Contest 500',
     startAtUtc: '2027-01-01T12:00:00.000Z',
     endAtUtc: '2027-01-01T14:00:00.000Z',
     durationSeconds: 7200,
-    url: 'https://codeforces.com/contest/1',
-    source: 'official_api',
+    url: 'https://leetcode.com/contest/weekly-contest-500/',
+    source: 'unofficial_graphql',
     fetchedAt: '2026-12-30T10:00:00.000Z',
     ...overrides,
   };
 }
 
 describe('contests normalization', () => {
-  it('validates contest URLs against HTTPS and platform hosts', () => {
-    expect(isSafeContestUrl('codeforces', 'https://codeforces.com/contest/2306')).toBe(true);
-    expect(isSafeContestUrl('codeforces', 'http://codeforces.com/contest/2306')).toBe(false);
-    expect(isSafeContestUrl('codeforces', 'https://evil.example/contest/2306')).toBe(false);
+  it('validates contest URLs against HTTPS and the LeetCode host allowlist', () => {
     expect(isSafeContestUrl('leetcode', 'https://leetcode.com/contest/biweekly-contest-199/')).toBe(
       true,
     );
-    expect(isSafeContestUrl('codechef', 'https://www.codechef.com/START272')).toBe(true);
+    expect(isSafeContestUrl('leetcode', 'http://leetcode.com/contest/biweekly-contest-199/')).toBe(
+      false,
+    );
+    expect(isSafeContestUrl('leetcode', 'https://evil.example/contest/weekly-contest-1/')).toBe(
+      false,
+    );
   });
 
   it('classifies upcoming, ongoing, past, and invalid timestamps accurately', () => {
@@ -64,9 +66,9 @@ describe('contests normalization', () => {
   });
 
   it('deduplicates by platform+id, sorts properly, and caps past history', () => {
-    const older = makeContest({ id: '1', fetchedAt: '2026-12-30T08:00:00.000Z' });
+    const older = makeContest({ id: 'w1', fetchedAt: '2026-12-30T08:00:00.000Z' });
     const newer = makeContest({
-      id: '1',
+      id: 'w1',
       name: 'Updated Name',
       fetchedAt: '2026-12-30T10:00:00.000Z',
     });

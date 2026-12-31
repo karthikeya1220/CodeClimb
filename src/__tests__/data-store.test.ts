@@ -85,9 +85,8 @@ describe('data store — onboarding completion', () => {
     const store = createDataStore(remote);
     await store.getState().load(db, USER);
 
-    // The onboarding screen's completion sequence: accounts → goals → profile.
+    // The onboarding screen's completion sequence: account → goals → profile.
     await store.getState().saveAccount(db, USER, { platform: 'leetcode', username: 'neal_wu' });
-    await store.getState().saveAccount(db, USER, { platform: 'codechef', username: 'joffan' });
     await store.getState().saveGoals(
       db,
       USER,
@@ -110,8 +109,8 @@ describe('data store — onboarding completion', () => {
 
     // Server mirrors everything…
     expect(remote._profiles.get(USER)?.onboardingCompleted).toBe(true);
-    expect(remote._accounts.get(USER)).toHaveLength(2);
-    expect(remote._goals.get(USER)).toHaveLength(3);
+    expect(remote._accounts.get(USER)).toHaveLength(1);
+    expect(remote._goals.get(USER)).toHaveLength(1);
 
     // …and every account is 'unverified' — entering a username is not
     // verification.
@@ -120,7 +119,7 @@ describe('data store — onboarding completion', () => {
     }
 
     // Milestone defaults came through.
-    expect(remote._goals.get(USER)?.map((goal) => goal.targetValue)).toEqual([500, 1400, 4]);
+    expect(remote._goals.get(USER)?.map((goal) => goal.targetValue)).toEqual([500]);
 
     // Nothing was queued — all writes reached the server.
     expect(await listOps(db, USER)).toHaveLength(0);
@@ -134,12 +133,12 @@ describe('data store — account management', () => {
     const remote = createFakeRemote();
     const store = createDataStore(remote);
 
-    await store.getState().saveAccount(db, USER, { platform: 'codeforces', username: 'tourist' });
+    await store.getState().saveAccount(db, USER, { platform: 'leetcode', username: 'neal_wu' });
 
     expect(store.getState().accounts).toHaveLength(1);
     expect(store.getState().accounts[0]).toMatchObject({
-      platform: 'codeforces',
-      username: 'tourist',
+      platform: 'leetcode',
+      username: 'neal_wu',
       verificationStatus: 'unverified',
     });
     expect(remote._accounts.get(USER)).toHaveLength(1);
@@ -185,15 +184,12 @@ describe('data store — account management', () => {
     const store = createDataStore(remote);
 
     await store.getState().saveAccount(db, USER, { platform: 'leetcode', username: 'neal_wu' });
-    await store.getState().saveAccount(db, USER, { platform: 'codeforces', username: 'tourist' });
     const target = store.getState().accounts[0];
 
     await store.getState().disconnectAccount(db, USER, target.id);
 
-    expect(store.getState().accounts).toHaveLength(1);
-    expect(store.getState().accounts[0].platform).toBe('codeforces');
-    expect(remote._accounts.get(USER)).toHaveLength(1);
-    expect(remote._accounts.get(USER)?.[0].platform).toBe('codeforces');
+    expect(store.getState().accounts).toHaveLength(0);
+    expect(remote._accounts.get(USER)).toHaveLength(0);
   });
 
   it('restores the previous account when an edit is rejected by the server', async () => {
