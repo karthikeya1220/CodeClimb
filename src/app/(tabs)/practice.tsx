@@ -1,25 +1,19 @@
-import { router } from 'expo-router';
 import { useQuery } from '@tanstack/react-query';
+import { router } from 'expo-router';
 import { useSQLiteContext } from 'expo-sqlite';
 import {
+  ArrowRight,
   Check,
-  ChevronDown,
-  ChevronUp,
   ExternalLink,
   Filter,
-  Layers,
-  Pause,
-  Play,
   Plus,
-  RefreshCw,
-  RotateCcw,
   Search,
   Sparkles,
   Timer,
   Trash2,
   X,
 } from 'lucide-react-native';
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { memo, useCallback, useEffect, useMemo, useState } from 'react';
 import {
   Linking,
   Pressable,
@@ -34,6 +28,7 @@ import { toLocalDateKey } from '@/analytics/engine';
 import { CircleButton } from '@/components/circle-button';
 import { DifficultyPill } from '@/components/difficulty-pill';
 import { ListRow } from '@/components/list-row';
+import { PressableScale } from '@/components/pressable-scale';
 import { ProgressBar } from '@/components/progress-bar';
 import { ScreenContainer } from '@/components/screen-container';
 import { SectionHeader } from '@/components/section-header';
@@ -56,8 +51,6 @@ import {
   toggleUpsolveDone,
   type UpsolveItem,
 } from '@/db/upsolve';
-import { hapticImpact, hapticSuccess, hapticTick } from '@/utils/haptics';
-import { previewIntervalLabel, type Sm2Quality } from '@/utils/sm2';
 import { PROBLEMS_FIXTURE, TOPICS_FIXTURE } from '@/fixtures/problems';
 import { useTheme } from '@/hooks/use-theme';
 import type { LeetCodeSnapshot } from '@/platforms/leetcode/types';
@@ -73,6 +66,16 @@ import { useDataStore } from '@/store/data';
 import { useLeetCodeStore } from '@/store/leetcode';
 import { useSettingsStore } from '@/store/settings';
 import type { Difficulty, Problem } from '@/types';
+import { hapticImpact, hapticSuccess, hapticTick } from '@/utils/haptics';
+import { previewIntervalLabel, type Sm2Quality } from '@/utils/sm2';
+
+type PracticeTab = 'today' | 'queue' | 'library';
+
+const PRACTICE_TABS: readonly SegmentedOption<PracticeTab>[] = [
+  { value: 'today', label: 'Today' },
+  { value: 'queue', label: 'Queue' },
+  { value: 'library', label: 'Library' },
+];
 
 const DIFFICULTIES: readonly SegmentedOption<Difficulty | 'all'>[] = [
   { value: 'all', label: 'All' },
@@ -86,7 +89,7 @@ const DUE_OPTIONS = [
   { days: 0, label: 'Today' },
   { days: 3, label: '3d' },
   { days: 7, label: '7d' },
-];
+] as const;
 
 const CATEGORY_LABEL: Record<RecommendationCategory, string> = {
   revision: 'Revision',
@@ -95,12 +98,12 @@ const CATEGORY_LABEL: Record<RecommendationCategory, string> = {
   contest_prep: 'Contest prep',
 };
 
-function formatTimer(seconds: number): string {
-  const m = Math.floor(seconds / 60);
-  const s = seconds % 60;
-  return `${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}`;
-}
-
+/**
+ * Calm, 3-mode Practice workspace (no duplicate header reload/timer controls):
+ * - Today: single hero Next Problem + quiet secondary suggestions + recent feed.
+ * - Queue: swipeable SM-2 spaced-repetition upsolve list (tap due row to rate recall).
+ * - Library: horizontal Pattern Roadmap strip + scoped search + smooth memoized catalog.
+ */
 export default function PracticeScreen() {
   const db = useSQLiteContext();
   const theme = useTheme();
@@ -114,35 +117,11 @@ export default function PracticeScreen() {
   const syncLeetCode = useLeetCodeStore((state) => state.sync);
   const lcContestSlice = useContestsStore((state) => state.platforms.leetcode);
 
-  const [difficulty, setDifficulty] = useState<Difficulty | 'all'>('all');
-  const [topic, setTopic] = useState<string | null>(null);
-  const [searchQuery, setSearchQuery] = useState('');
-  const [catalogOpen, setCatalogOpen] = useState(true);
+  const [mode, setMode] = useState<PracticeTab>('today');
   const [refreshing, setRefreshing] = useState(false);
-
   const [dismissedIds, setDismissedIds] = useState<string[]>([]);
   const [evaluatedAtMs, setEvaluatedAtMs] = useState(() => Date.now());
 
-  // Lightweight practice timer (25m / 45m).
-  const [timerPresetMin, setTimerPresetMin] = useState<25 | 45>(25);
-  const [secondsLeft, setSecondsLeft] = useState(25 * 60);
-  const [timerRunning, setTimerRunning] = useState(false);
-
-  useEffect(() => {
-    if (!timerRunning) return;
-    const id = setInterval(() => {
-      setSecondsLeft((prev) => {
-        if (prev <= 1) {
-          setTimerRunning(false);
-          return 0;
-        }
-        return prev - 1;
-      });
-    }, 1_000);
-    return () => clearInterval(id);
-  }, [timerRunning]);
-
-  // Load persisted dismissed recommendations.
   useEffect(() => {
     if (!authUser) return;
     let cancelled = false;
@@ -173,41 +152,8 @@ export default function PracticeScreen() {
     [lcSnapshot, upcomingContests, dailyGoal, dismissedIds, evaluatedAtMs],
   );
 
-  const query = useQuery({
-    queryKey: ['problems'],
-    queryFn: async (): Promise<Problem[]> => PROBLEMS_FIXTURE,
-  });
-
-  const normalizedSearch = searchQuery.trim().toLowerCase();
-  const problems = query.data;
-  const filtered = useMemo(
-    () =>
-      (problems ?? []).filter(
-        (problem) =>
-          (difficulty === 'all' || problem.difficulty === difficulty) &&
-          (topic === null || problem.topics.includes(topic)) &&
-          (!normalizedSearch ||
-            problem.title.toLowerCase().includes(normalizedSearch) ||
-            problem.topics.some((t) => t.toLowerCase().includes(normalizedSearch))),
-      ),
-    [problems, difficulty, topic, normalizedSearch],
-  );
-
   const solvedToday = daily.solvedTodayCount;
-
-  const clearFilters = () => {
-    setDifficulty('all');
-    setTopic(null);
-    setSearchQuery('');
-  };
-
-  const handleRefreshRecommendations = async () => {
-    if (authUser) {
-      await clearDismissedRecs(db, authUser.id);
-    }
-    setDismissedIds([]);
-    setEvaluatedAtMs(Date.now());
-  };
+  const goalMet = solvedToday !== null && solvedToday >= daily.dailyGoal;
 
   const handlePullRefresh = useCallback(async () => {
     setRefreshing(true);
@@ -221,17 +167,21 @@ export default function PracticeScreen() {
     }
   }, [authUser, db, lcAccount, syncLeetCode]);
 
-  const dismissRecommendation = (id: string) => {
+  const handleRestoreRecommendations = async () => {
+    hapticTick();
+    if (authUser) {
+      await clearDismissedRecs(db, authUser.id);
+    }
+    setDismissedIds([]);
+    setEvaluatedAtMs(Date.now());
+  };
+
+  const handleDismissRecommendation = (id: string) => {
+    hapticTick();
     setDismissedIds((prev) => [...prev, id]);
     if (authUser) {
       void dismissRec(db, authUser.id, id);
     }
-  };
-
-  const selectTimerPreset = (min: 25 | 45) => {
-    setTimerRunning(false);
-    setTimerPresetMin(min);
-    setSecondsLeft(min * 60);
   };
 
   return (
@@ -246,273 +196,236 @@ export default function PracticeScreen() {
           colors={[theme.accentBlue]}
         />
       }
-      trailing={
-        <CircleButton
-          size={40}
-          onPress={() => void handleRefreshRecommendations()}
-          accessibilityLabel="Reset and refresh recommendations"
-        >
-          <RefreshCw size={17} color={theme.strong} strokeWidth={1.75} />
-        </CircleButton>
-      }
     >
-      {/* Search bar */}
-      <View style={[styles.searchBar, { backgroundColor: theme.backgroundElement }]}>
-        <Search size={16} color={theme.muted} strokeWidth={1.75} />
-        <TextInput
-          value={searchQuery}
-          onChangeText={setSearchQuery}
-          placeholder="Search problems or topics…"
-          placeholderTextColor={theme.muted}
-          returnKeyType="search"
-          style={[styles.searchInput, { color: theme.text }]}
-        />
-        {searchQuery.length > 0 ? (
-          <Pressable
-            onPress={() => setSearchQuery('')}
-            hitSlop={8}
-            accessibilityLabel="Clear search"
-          >
-            <X size={15} color={theme.muted} strokeWidth={1.75} />
-          </Pressable>
-        ) : null}
-      </View>
-
-      {/* Open daily goal + lightweight practice timer */}
-      <Card style={styles.topCard}>
+      {/* Quiet daily progress bar */}
+      <View style={styles.progressStrip}>
         <View style={styles.goalTop}>
-          <ThemedText variant="subtitle">
+          <ThemedText variant="smallBold">
             {solvedToday !== null
-              ? `${solvedToday} of ${daily.dailyGoal} today`
-              : `Goal · ${daily.dailyGoal}/day`}
+              ? `${solvedToday} of ${daily.dailyGoal} solved today`
+              : `Daily goal · ${daily.dailyGoal} problems`}
           </ThemedText>
-          <ThemedText variant="small" themeColor="muted">
-            {solvedToday !== null ? 'LeetCode feed' : 'Sync to track'}
+          <ThemedText
+            variant="small"
+            style={{ color: goalMet ? theme.success : theme.muted }}
+          >
+            {goalMet ? 'Goal met' : solvedToday !== null ? 'LeetCode feed' : 'Sync to track'}
           </ThemedText>
         </View>
-        <ProgressBar value={solvedToday ?? 0} max={daily.dailyGoal} height={5} />
-
-        <Divider />
-
-        <View style={styles.timerRow}>
-          <View style={styles.timerLeft}>
-            <Timer size={16} color={theme.strong} strokeWidth={1.75} />
-            <ThemedText variant="metric">{formatTimer(secondsLeft)}</ThemedText>
-            <View style={styles.presetRow}>
-              {([25, 45] as const).map((m) => (
-                <Pressable
-                  key={m}
-                  onPress={() => selectTimerPreset(m)}
-                  style={[
-                    styles.timerPreset,
-                    { backgroundColor: timerPresetMin === m ? theme.track : 'transparent' },
-                  ]}
-                >
-                  <ThemedText
-                    variant="label"
-                    style={{ color: timerPresetMin === m ? theme.text : theme.muted }}
-                  >
-                    {m}m
-                  </ThemedText>
-                </Pressable>
-              ))}
-            </View>
-          </View>
-          <View style={styles.timerActions}>
-            <CircleButton
-              size={34}
-              onPress={() => setTimerRunning((r) => !r)}
-              accessibilityLabel={timerRunning ? 'Pause timer' : 'Start timer'}
-              variant={timerRunning ? 'neutral' : 'accent'}
-            >
-              {timerRunning ? (
-                <Pause size={14} color={theme.strong} strokeWidth={2} />
-              ) : (
-                <Play size={14} color={theme.primaryText} strokeWidth={2} />
-              )}
-            </CircleButton>
-            <CircleButton
-              size={34}
-              onPress={() => {
-                setTimerRunning(false);
-                setSecondsLeft(timerPresetMin * 60);
-              }}
-              accessibilityLabel="Reset timer"
-            >
-              <RotateCcw size={14} color={theme.strong} strokeWidth={1.75} />
-            </CircleButton>
-          </View>
-        </View>
-      </Card>
-
-      {/* Recommended practice */}
-      <View style={styles.section}>
-        <SectionHeader title="Recommended" subtitle={daily.dataNote} />
-        {daily.recommendations.length > 0 ? (
-          <Card padded={false}>
-            {daily.recommendations.map((rec, index) => (
-              <RecommendationRow
-                key={rec.id}
-                recommendation={rec}
-                divider={index > 0}
-                onDismiss={() => dismissRecommendation(rec.id)}
-              />
-            ))}
-          </Card>
-        ) : (
-          <EmptyState
-            icon={Sparkles}
-            title={daily.hasEnoughData ? 'All caught up' : 'Not enough data yet'}
-            description={
-              daily.hasEnoughData
-                ? 'You dismissed all current suggestions. Reset to restore them.'
-                : 'Link and sync LeetCode to generate grounded recommendations.'
-            }
-            actionLabel={daily.hasEnoughData ? 'Restore' : undefined}
-            onAction={daily.hasEnoughData ? () => void handleRefreshRecommendations() : undefined}
-          />
-        )}
+        <ProgressBar
+          value={solvedToday ?? 0}
+          max={daily.dailyGoal}
+          height={5}
+          color={goalMet ? theme.success : theme.accentBlue}
+        />
       </View>
 
-      {/* SQLite-persisted SM-2 Upsolve & Revision queue */}
-      <UpsolveRevisionSection
-        userId={authUser?.id ?? null}
-        lcSnapshot={lcSnapshot}
-        searchQuery={normalizedSearch}
+      {/* Primary workspace mode switcher */}
+      <SegmentedControl
+        options={PRACTICE_TABS}
+        value={mode}
+        onChange={setMode}
+        accessibilityLabel="Practice workspace section"
       />
 
-      {/* Offline Pattern Roadmap (Blind 75 / NeetCode style) */}
-      <PatternRoadmapSection lcSnapshot={lcSnapshot} />
-
-      {/* Collapsible Sample LeetCode problem catalog */}
-      <View style={styles.section}>
-        <Pressable
-          onPress={() => setCatalogOpen((prev) => !prev)}
-          accessibilityRole="button"
-          accessibilityState={{ expanded: catalogOpen }}
-          style={styles.catalogToggle}
-        >
-          <View style={styles.flex1}>
-            <ThemedText variant="section">Problem catalog</ThemedText>
-            <ThemedText variant="small" themeColor="muted">
-              Curated local set (not synced) · {filtered.length} shown
-            </ThemedText>
-          </View>
-          {catalogOpen ? (
-            <ChevronUp size={18} color={theme.muted} strokeWidth={1.75} />
-          ) : (
-            <ChevronDown size={18} color={theme.muted} strokeWidth={1.75} />
-          )}
-        </Pressable>
-
-        {catalogOpen ? (
-          <>
-            <SegmentedControl
-              options={DIFFICULTIES}
-              value={difficulty}
-              onChange={setDifficulty}
-              accessibilityLabel="Filter problems by difficulty"
-            />
-            <ScrollView
-              horizontal
-              showsHorizontalScrollIndicator={false}
-              style={styles.topicScroll}
-              contentContainerStyle={styles.topicRow}
-            >
-              <TopicTab
-                label="All topics"
-                selected={topic === null}
-                onPress={() => setTopic(null)}
-              />
-              {TOPICS_FIXTURE.map((option) => (
-                <TopicTab
-                  key={option}
-                  label={option}
-                  selected={topic === option}
-                  onPress={() => setTopic(option)}
-                />
-              ))}
-            </ScrollView>
-
-            {query.isPending ? (
-              <LoadingState label="Loading problems…" />
-            ) : query.isError ? (
-              <ErrorState
-                message="The problem list could not be loaded."
-                onRetry={() => query.refetch()}
-              />
-            ) : filtered.length === 0 ? (
-              <EmptyState
-                icon={Filter}
-                title="No problems match"
-                description="Try a different difficulty, topic, or search query."
-                actionLabel="Clear filters"
-                onAction={clearFilters}
-              />
-            ) : (
-              <Card padded={false}>
-                {filtered.map((problem, index) => (
-                  <ListRow
-                    key={problem.id}
-                    divider={index > 0}
-                    title={<ThemedText variant="heading">{problem.title}</ThemedText>}
-                    subtitle={
-                      <ThemedText variant="small" themeColor="muted">
-                        {problem.topics.join(' · ')}
-                      </ThemedText>
-                    }
-                    meta={
-                      <>
-                        <DifficultyPill difficulty={problem.difficulty} size="sm" />
-                        <ThemedText variant="small" themeColor="muted">
-                          {problem.acceptance}% · ~{problem.estimatedMinutes}m
-                        </ThemedText>
-                      </>
-                    }
-                  />
-                ))}
-              </Card>
-            )}
-          </>
-        ) : null}
-      </View>
+      {mode === 'today' ? (
+        <TodayMode
+          daily={daily}
+          lcSnapshot={lcSnapshot}
+          onDismiss={handleDismissRecommendation}
+          onRestore={() => void handleRestoreRecommendations()}
+          onOpenLibrary={() => setMode('library')}
+        />
+      ) : mode === 'queue' ? (
+        <QueueMode userId={authUser?.id ?? null} />
+      ) : (
+        <LibraryMode lcSnapshot={lcSnapshot} />
+      )}
     </ScreenContainer>
   );
 }
 
-function TopicTab({
-  label,
-  selected,
-  onPress,
+/* ------------------------------------------------------------------ */
+/* Mode 1: Today — Single calm focus card + quiet next steps          */
+/* ------------------------------------------------------------------ */
+
+function TodayMode({
+  daily,
+  lcSnapshot,
+  onDismiss,
+  onRestore,
+  onOpenLibrary,
 }: {
-  label: string;
-  selected: boolean;
-  onPress: () => void;
+  daily: ReturnType<typeof buildDailyRecommendations>;
+  lcSnapshot: LeetCodeSnapshot | null;
+  onDismiss: (id: string) => void;
+  onRestore: () => void;
+  onOpenLibrary: () => void;
 }) {
   const theme = useTheme();
+  const [heroRec, ...secondaryRecs] = daily.recommendations;
+  const recentAccepted = (lcSnapshot?.recentAccepted ?? []).slice(0, 3);
+
   return (
-    <Pressable
-      onPress={onPress}
-      accessibilityRole="tab"
-      accessibilityState={{ selected }}
-      style={({ pressed }) => [
-        styles.topicTab,
-        selected && { borderBottomColor: theme.text, borderBottomWidth: 1.5 },
-        pressed && styles.pressed,
-      ]}
-    >
-      <ThemedText
-        variant="smallBold"
-        style={{ color: selected ? theme.text : theme.muted }}
-        numberOfLines={1}
-      >
-        {label}
+    <View style={styles.modeStack}>
+      {heroRec ? (
+        <HeroRecommendationCard
+          recommendation={heroRec}
+          onDismiss={() => onDismiss(heroRec.id)}
+        />
+      ) : (
+        <Card>
+          <EmptyState
+            icon={Sparkles}
+            title={daily.hasEnoughData ? 'All caught up' : 'Ready when you are'}
+            description={
+              daily.hasEnoughData
+                ? 'You cleared today’s suggestions. Restore them or browse the Library.'
+                : 'Link and sync LeetCode to unlock personalized daily picks.'
+            }
+            actionLabel={daily.hasEnoughData ? 'Restore picks' : 'Browse library'}
+            onAction={daily.hasEnoughData ? onRestore : onOpenLibrary}
+          />
+        </Card>
+      )}
+
+      {secondaryRecs.length > 0 ? (
+        <View style={styles.section}>
+          <SectionHeader title="Also suggested" />
+          <Card padded={false}>
+            {secondaryRecs.slice(0, 3).map((rec, idx) => (
+              <SecondaryRecommendationRow
+                key={rec.id}
+                recommendation={rec}
+                divider={idx > 0}
+                onDismiss={() => onDismiss(rec.id)}
+              />
+            ))}
+          </Card>
+        </View>
+      ) : null}
+
+      {recentAccepted.length > 0 ? (
+        <View style={styles.section}>
+          <SectionHeader title="Re-solve from memory" />
+          <Card padded={false}>
+            {recentAccepted.map((sub, idx) => {
+              const url = buildLeetCodeProblemUrl(sub.titleSlug);
+              return (
+                <ListRow
+                  key={sub.id}
+                  divider={idx > 0}
+                  onPress={url ? () => void Linking.openURL(url) : undefined}
+                  accessibilityRole={url ? 'link' : 'text'}
+                  title={
+                    <ThemedText variant="heading" numberOfLines={1}>
+                      {sub.title}
+                    </ThemedText>
+                  }
+                  subtitle={
+                    <ThemedText variant="small" themeColor="muted">
+                      Recent accepted · live feed
+                    </ThemedText>
+                  }
+                  trailing={
+                    url ? (
+                      <ExternalLink size={14} color={theme.muted} strokeWidth={1.75} />
+                    ) : undefined
+                  }
+                />
+              );
+            })}
+          </Card>
+        </View>
+      ) : null}
+
+      <ThemedText variant="small" themeColor="textMuted" style={styles.footnote}>
+        {daily.dataNote}
       </ThemedText>
-    </Pressable>
+    </View>
   );
 }
 
-function RecommendationRow({
+function HeroRecommendationCard({
+  recommendation,
+  onDismiss,
+}: {
+  recommendation: PracticeRecommendation;
+  onDismiss: () => void;
+}) {
+  const url = recommendation.problemUrl;
+
+  return (
+    <Card tone="inverted" style={styles.heroCard}>
+      <View style={styles.heroTop}>
+        <View style={styles.heroTag}>
+          <ThemedText variant="eyebrow" style={{ color: 'rgba(255,255,255,0.72)' }}>
+            {CATEGORY_LABEL[recommendation.category]}
+          </ThemedText>
+        </View>
+        <Pressable
+          onPress={onDismiss}
+          hitSlop={10}
+          accessibilityRole="button"
+          accessibilityLabel={`Dismiss ${recommendation.title}`}
+          style={({ pressed }) => [styles.heroDismiss, pressed && styles.pressed]}
+        >
+          <X size={16} color="rgba(255,255,255,0.62)" strokeWidth={1.85} />
+        </Pressable>
+      </View>
+
+      <ThemedText variant="title" style={styles.heroTitle} numberOfLines={2}>
+        {recommendation.title}
+      </ThemedText>
+      <ThemedText variant="small" style={styles.heroBody}>
+        {recommendation.explanation}
+      </ThemedText>
+
+      <View style={styles.heroActions}>
+        <PressableScale
+          onPress={() => {
+            hapticImpact();
+            if (url) {
+              void Linking.openURL(url);
+            } else {
+              router.push({
+                pathname: '/focus',
+                params: { title: recommendation.title },
+              });
+            }
+          }}
+          style={styles.heroPrimaryBtn}
+          accessibilityRole="button"
+        >
+          <ThemedText variant="smallBold" style={{ color: '#121210' }}>
+            {url ? 'Open problem' : 'Start session'}
+          </ThemedText>
+          <ArrowRight size={14} color="#121210" strokeWidth={2.2} />
+        </PressableScale>
+
+        <PressableScale
+          onPress={() => {
+            hapticImpact();
+            router.push({
+              pathname: '/focus',
+              params: { title: recommendation.title },
+            });
+          }}
+          style={[styles.heroGhostBtn, { borderColor: withAlpha('#FFFFFF', 0.2) }]}
+          accessibilityRole="button"
+          accessibilityLabel="Open in Focus Mode"
+        >
+          <Timer size={14} color="#FFFFFF" strokeWidth={1.9} />
+          <ThemedText variant="smallBold" style={{ color: '#FFFFFF' }}>
+            Focus
+          </ThemedText>
+        </PressableScale>
+      </View>
+    </Card>
+  );
+}
+
+function SecondaryRecommendationRow({
   recommendation,
   divider,
   onDismiss,
@@ -522,7 +435,6 @@ function RecommendationRow({
   onDismiss: () => void;
 }) {
   const theme = useTheme();
-  const isEvidence = recommendation.confidence === 'evidence';
   const url = recommendation.problemUrl;
 
   return (
@@ -531,66 +443,46 @@ function RecommendationRow({
       onPress={url ? () => void Linking.openURL(url) : undefined}
       accessibilityRole={url ? 'link' : 'text'}
       title={
-        <View style={styles.titleRow}>
-          <ThemedText variant="heading" style={styles.flex1}>
-            {recommendation.title}
-          </ThemedText>
-          {url ? <ExternalLink size={13} color={theme.muted} strokeWidth={1.75} /> : null}
-        </View>
-      }
-      subtitle={
-        <ThemedText variant="small" themeColor="muted">
-          {recommendation.explanation}
+        <ThemedText variant="heading" numberOfLines={1}>
+          {recommendation.title}
         </ThemedText>
       }
-      meta={
-        <>
-          <ThemedText variant="small" themeColor="muted">
-            {CATEGORY_LABEL[recommendation.category]}
-          </ThemedText>
-          <ThemedText variant="small" style={{ color: isEvidence ? theme.success : theme.muted }}>
-            {isEvidence ? 'From feed' : 'Guidance'}
-          </ThemedText>
-          {recommendation.difficultyLabel ? (
-            <ThemedText variant="small" themeColor="muted">
-              {recommendation.difficultyLabel}
-            </ThemedText>
-          ) : null}
-        </>
+      subtitle={
+        <ThemedText variant="small" themeColor="muted" numberOfLines={2}>
+          {CATEGORY_LABEL[recommendation.category]} · {recommendation.explanation}
+        </ThemedText>
       }
       trailing={
         <Pressable
           onPress={onDismiss}
-          hitSlop={8}
-          accessibilityLabel={`Dismiss ${recommendation.title}`}
+          hitSlop={10}
           accessibilityRole="button"
+          accessibilityLabel={`Dismiss ${recommendation.title}`}
           style={({ pressed }) => [styles.dismissBtn, pressed && styles.pressed]}
         >
-          <X size={14} color={theme.muted} strokeWidth={1.75} />
+          <X size={15} color={theme.muted} strokeWidth={1.75} />
         </Pressable>
       }
     />
   );
 }
 
-function UpsolveRevisionSection({
-  userId,
-  lcSnapshot,
-  searchQuery,
-}: {
-  userId: string | null;
-  lcSnapshot: LeetCodeSnapshot | null;
-  searchQuery: string;
-}) {
+/* ------------------------------------------------------------------ */
+/* Mode 2: Queue — Calm swipeable SM-2 spaced repetition              */
+/* ------------------------------------------------------------------ */
+
+function QueueMode({ userId }: { userId: string | null }) {
   const db = useSQLiteContext();
   const theme = useTheme();
 
   const [items, setItems] = useState<UpsolveItem[]>([]);
   const [adding, setAdding] = useState(false);
+  const [expandedId, setExpandedId] = useState<number | null>(null);
   const [title, setTitle] = useState('');
   const [note, setNote] = useState('');
   const [diff, setDiff] = useState<Difficulty>('medium');
-  const [dueDays, setDueDays] = useState(0);
+  const [dueDays, setDueDays] = useState<number>(0);
+  const [todayKey] = useState(() => toLocalDateKey(Date.now()));
 
   useEffect(() => {
     if (!userId) return;
@@ -613,6 +505,7 @@ function UpsolveRevisionSection({
       note,
       dueInDays: dueDays,
     });
+    hapticSuccess();
     setItems((prev) => [created, ...prev]);
     setTitle('');
     setNote('');
@@ -633,6 +526,7 @@ function UpsolveRevisionSection({
     hapticSuccess();
     const updated = await reviewUpsolveItem(db, userId, item, quality);
     setItems((prev) => prev.map((row) => (row.id === item.id ? updated : row)));
+    setExpandedId(null);
   };
 
   const handleSnooze = async (item: UpsolveItem) => {
@@ -650,42 +544,35 @@ function UpsolveRevisionSection({
     await deleteUpsolveItem(db, userId, id);
   };
 
-  const [todayKey] = useState(() => toLocalDateKey(Date.now()));
-  const visibleItems = items.filter(
-    (item) =>
-      !searchQuery ||
-      item.title.toLowerCase().includes(searchQuery) ||
-      (item.note?.toLowerCase().includes(searchQuery) ?? false),
-  );
-  const recentAccepted = (lcSnapshot?.recentAccepted ?? []).slice(0, 3);
+  const dueCount = items.filter((i) => !i.done && i.dueDate <= todayKey).length;
   const doneCount = items.filter((i) => i.done).length;
 
   return (
-    <View style={styles.section}>
-      <SectionHeader
-        title="Upsolve & revision"
-        subtitle="Saved locally in SQLite · failed attempts aren't exposed publicly"
-        trailing={
-          <View style={styles.headerTrailing}>
-            {items.length > 0 ? (
-              <ThemedText variant="code" themeColor="muted">
-                {doneCount}/{items.length}
-              </ThemedText>
-            ) : null}
-            <CircleButton
-              size={30}
-              onPress={() => setAdding((prev) => !prev)}
-              accessibilityLabel={adding ? 'Close add problem' : 'Add problem to upsolve queue'}
-            >
-              {adding ? (
-                <X size={14} color={theme.strong} strokeWidth={2} />
-              ) : (
-                <Plus size={14} color={theme.strong} strokeWidth={2} />
-              )}
-            </CircleButton>
-          </View>
-        }
-      />
+    <View style={styles.modeStack}>
+      <View style={styles.queueHeader}>
+        <View style={styles.flex1}>
+          <ThemedText variant="section">
+            {dueCount > 0 ? `${dueCount} due today` : 'Queue clear'}
+          </ThemedText>
+          <ThemedText variant="small" themeColor="muted">
+            Tap a due problem to rate recall · swipe left to snooze
+          </ThemedText>
+        </View>
+        <CircleButton
+          size={36}
+          onPress={() => {
+            hapticTick();
+            setAdding((prev) => !prev);
+          }}
+          accessibilityLabel={adding ? 'Close add form' : 'Add problem to upsolve queue'}
+        >
+          {adding ? (
+            <X size={16} color={theme.strong} strokeWidth={2} />
+          ) : (
+            <Plus size={16} color={theme.strong} strokeWidth={2} />
+          )}
+        </CircleButton>
+      </View>
 
       {adding ? (
         <Card style={styles.addCard}>
@@ -693,21 +580,38 @@ function UpsolveRevisionSection({
             value={title}
             onChangeText={setTitle}
             placeholder="Problem title (e.g. LRU Cache)"
-            placeholderTextColor={theme.muted}
-            style={[styles.formInput, { backgroundColor: theme.track, color: theme.text }]}
+            placeholderTextColor={theme.textMuted}
+            style={[
+              styles.formInput,
+              {
+                backgroundColor: theme.backgroundSecondary,
+                borderColor: theme.borderStrong,
+                color: theme.text,
+              },
+            ]}
           />
           <TextInput
             value={note}
             onChangeText={setNote}
-            placeholder="Optional note (what tripped you up)"
-            placeholderTextColor={theme.muted}
-            style={[styles.formInput, { backgroundColor: theme.track, color: theme.text }]}
+            placeholder="Key takeaway or mistake to remember"
+            placeholderTextColor={theme.textMuted}
+            style={[
+              styles.formInput,
+              {
+                backgroundColor: theme.backgroundSecondary,
+                borderColor: theme.borderStrong,
+                color: theme.text,
+              },
+            ]}
           />
           <View style={styles.chipRow}>
             {UP_DIFFICULTIES.map((d) => (
               <Pressable
                 key={d}
-                onPress={() => setDiff(d)}
+                onPress={() => {
+                  hapticTick();
+                  setDiff(d);
+                }}
                 style={[
                   styles.smallChip,
                   { backgroundColor: diff === d ? theme.primaryBg : theme.track },
@@ -728,7 +632,10 @@ function UpsolveRevisionSection({
             {DUE_OPTIONS.map((opt) => (
               <Pressable
                 key={opt.days}
-                onPress={() => setDueDays(opt.days)}
+                onPress={() => {
+                  hapticTick();
+                  setDueDays(opt.days);
+                }}
                 style={[
                   styles.smallChip,
                   { backgroundColor: dueDays === opt.days ? theme.primaryBg : theme.track },
@@ -743,59 +650,33 @@ function UpsolveRevisionSection({
               </Pressable>
             ))}
           </View>
-          <Pressable
+          <PressableScale
             onPress={() => void handleAdd()}
-            accessibilityRole="button"
             style={[styles.saveBtn, { backgroundColor: theme.primaryBg }]}
+            accessibilityRole="button"
           >
             <ThemedText variant="smallBold" style={{ color: theme.primaryText }}>
               Add to queue
             </ThemedText>
-          </Pressable>
+          </PressableScale>
         </Card>
       ) : null}
 
-      {recentAccepted.length > 0 ? (
+      {items.length === 0 ? (
+        <Card>
+          <EmptyState
+            icon={Plus}
+            title="No upsolve items yet"
+            description="Add problems that tripped you up and review them on an SM-2 schedule."
+            actionLabel="Add problem"
+            onAction={() => setAdding(true)}
+          />
+        </Card>
+      ) : (
         <Card padded={false}>
-          {recentAccepted.map((sub, index) => {
-            const url = buildLeetCodeProblemUrl(sub.titleSlug);
-            return (
-              <ListRow
-                key={sub.id}
-                divider={index > 0}
-                onPress={url ? () => void Linking.openURL(url) : undefined}
-                accessibilityRole={url ? 'link' : 'text'}
-                title={
-                  <ThemedText variant="heading" numberOfLines={1}>
-                    {sub.title}
-                  </ThemedText>
-                }
-                subtitle={
-                  <ThemedText variant="small" themeColor="muted">
-                    Re-solve from memory · live feed
-                  </ThemedText>
-                }
-                trailing={
-                  url ? (
-                    <ExternalLink size={14} color={theme.muted} strokeWidth={1.75} />
-                  ) : undefined
-                }
-              />
-            );
-          })}
-        </Card>
-      ) : null}
-
-      <Card padded={false}>
-        {visibleItems.length === 0 ? (
-          <View style={styles.emptyUpsolve}>
-            <ThemedText variant="small" themeColor="muted">
-              Your local upsolve queue is empty. Tap + to add problems you want to revisit.
-            </ThemedText>
-          </View>
-        ) : (
-          visibleItems.map((item, index) => {
+          {items.map((item, idx) => {
             const isDue = !item.done && item.dueDate <= todayKey;
+            const isExpanded = expandedId === item.id;
             const sm2State = {
               easeFactor: item.easeFactor,
               intervalDays: item.intervalDays,
@@ -803,7 +684,7 @@ function UpsolveRevisionSection({
             };
             return (
               <View key={item.id}>
-                {index > 0 ? <Divider inset={48} /> : null}
+                {idx > 0 ? <Divider inset={48} /> : null}
                 <SwipeRow
                   onSwipeRight={() => void handleToggle(item)}
                   onSwipeLeft={() => void handleSnooze(item)}
@@ -812,12 +693,22 @@ function UpsolveRevisionSection({
                   <View style={{ backgroundColor: theme.backgroundElement }}>
                     <View style={styles.checkRow}>
                       <Pressable
-                        onPress={() => void handleToggle(item)}
-                        accessibilityRole="checkbox"
-                        accessibilityState={{ checked: item.done }}
+                        onPress={() => {
+                          if (isDue) {
+                            hapticTick();
+                            setExpandedId((curr) => (curr === item.id ? null : item.id));
+                          } else {
+                            void handleToggle(item);
+                          }
+                        }}
+                        accessibilityRole="button"
                         style={({ pressed }) => [styles.checkTap, pressed && styles.pressed]}
                       >
-                        <View
+                        <Pressable
+                          onPress={() => void handleToggle(item)}
+                          hitSlop={8}
+                          accessibilityRole="checkbox"
+                          accessibilityState={{ checked: item.done }}
                           style={[
                             styles.checkCircle,
                             {
@@ -827,45 +718,33 @@ function UpsolveRevisionSection({
                           ]}
                         >
                           {item.done ? <Check size={12} color="#FFFFFF" strokeWidth={2.5} /> : null}
-                        </View>
+                        </Pressable>
+
                         <View style={styles.checkText}>
                           <ThemedText
-                            variant="default"
+                            variant="heading"
+                            numberOfLines={1}
                             style={
                               item.done
                                 ? { textDecorationLine: 'line-through', color: theme.muted }
                                 : undefined
                             }
-                            numberOfLines={1}
                           >
                             {item.title}
                           </ThemedText>
                           <View style={styles.inlineMeta}>
                             <DifficultyPill difficulty={item.difficulty} size="sm" />
-                            <ThemedText variant="small" themeColor="muted">
-                              {isDue ? 'Due today' : `Due ${item.dueDate}`} · R{item.reviewRound}
+                            <ThemedText variant="small" themeColor="muted" numberOfLines={1}>
+                              {isDue ? 'Due now' : item.dueDate} · R{item.reviewRound}
                               {item.note ? ` · ${item.note}` : ''}
                             </ThemedText>
                           </View>
                         </View>
                       </Pressable>
-                      <Pressable
-                        onPress={() =>
-                          router.push({
-                            pathname: '/focus',
-                            params: { title: item.title, difficulty: item.difficulty },
-                          })
-                        }
-                        hitSlop={6}
-                        accessibilityRole="button"
-                        accessibilityLabel={`Focus on ${item.title}`}
-                        style={({ pressed }) => [styles.deleteBtn, pressed && styles.pressed]}
-                      >
-                        <Timer size={14} color={theme.muted} strokeWidth={1.75} />
-                      </Pressable>
+
                       <Pressable
                         onPress={() => void handleDelete(item.id)}
-                        hitSlop={8}
+                        hitSlop={10}
                         accessibilityRole="button"
                         accessibilityLabel={`Delete ${item.title}`}
                         style={({ pressed }) => [styles.deleteBtn, pressed && styles.pressed]}
@@ -873,7 +752,9 @@ function UpsolveRevisionSection({
                         <Trash2 size={14} color={theme.muted} strokeWidth={1.75} />
                       </Pressable>
                     </View>
-                    {isDue ? (
+
+                    {/* Calm progressive disclosure: SM-2 buttons appear only when tapped */}
+                    {isDue && isExpanded ? (
                       <View style={styles.sm2Row}>
                         {(
                           [
@@ -908,109 +789,371 @@ function UpsolveRevisionSection({
                 </SwipeRow>
               </View>
             );
-          })
-        )}
-      </Card>
+          })}
+        </Card>
+      )}
+
+      {items.length > 0 ? (
+        <ThemedText variant="small" themeColor="textMuted" style={styles.footnote}>
+          {doneCount} completed · stored privately on this device
+        </ThemedText>
+      ) : null}
     </View>
   );
 }
 
+/* ------------------------------------------------------------------ */
+/* Mode 3: Library — Horizontal Roadmap + Smooth Searchable Catalog   */
+/* ------------------------------------------------------------------ */
+
+function LibraryMode({ lcSnapshot }: { lcSnapshot: LeetCodeSnapshot | null }) {
+  const theme = useTheme();
+  const [difficulty, setDifficulty] = useState<Difficulty | 'all'>('all');
+  const [topic, setTopic] = useState<string | null>(null);
+  const [searchQuery, setSearchQuery] = useState('');
+
+  const roadmap = useMemo(() => {
+    const slugs = (lcSnapshot?.recentAccepted ?? []).map((s) => s.titleSlug);
+    const titles = (lcSnapshot?.recentAccepted ?? []).map((s) => s.title);
+    return evaluateRoadmapProgress(slugs, titles);
+  }, [lcSnapshot]);
+
+  const query = useQuery({
+    queryKey: ['problems'],
+    queryFn: async (): Promise<Problem[]> => PROBLEMS_FIXTURE,
+  });
+
+  const normalizedSearch = searchQuery.trim().toLowerCase();
+  const problems = query.data;
+  const filtered = useMemo(
+    () =>
+      (problems ?? []).filter(
+        (problem) =>
+          (difficulty === 'all' || problem.difficulty === difficulty) &&
+          (topic === null || problem.topics.includes(topic)) &&
+          (!normalizedSearch ||
+            problem.title.toLowerCase().includes(normalizedSearch) ||
+            problem.topics.some((t) => t.toLowerCase().includes(normalizedSearch))),
+      ),
+    [problems, difficulty, topic, normalizedSearch],
+  );
+
+  const clearFilters = () => {
+    setDifficulty('all');
+    setTopic(null);
+    setSearchQuery('');
+  };
+
+  return (
+    <View style={styles.modeStack}>
+      {/* Horizontal Pattern Roadmap rail */}
+      <View style={styles.section}>
+        <SectionHeader title="Pattern roadmap" subtitle="Offline curated classics" />
+        <ScrollView
+          horizontal
+          showsHorizontalScrollIndicator={false}
+          overScrollMode="never"
+          style={styles.roadmapScroll}
+          contentContainerStyle={styles.roadmapContent}
+        >
+          {roadmap.map((entry) => (
+            <PressableScale
+              key={entry.pattern.id}
+              onPress={() => {
+                if (entry.nextProblem) {
+                  hapticImpact();
+                  router.push({
+                    pathname: '/focus',
+                    params: {
+                      title: entry.nextProblem.title,
+                      difficulty: entry.nextProblem.difficulty,
+                    },
+                  });
+                }
+              }}
+              style={[styles.roadmapCard, { backgroundColor: theme.backgroundElement }]}
+            >
+              <View style={styles.roadmapTop}>
+                <ThemedText variant="heading" numberOfLines={1} style={styles.flex1}>
+                  {entry.pattern.title}
+                </ThemedText>
+                <ThemedText variant="code" themeColor="muted">
+                  {entry.solvedCount}/{entry.totalCount}
+                </ThemedText>
+              </View>
+              <ProgressBar
+                value={entry.solvedCount}
+                max={entry.totalCount}
+                height={4}
+                color={entry.solvedCount === entry.totalCount ? theme.success : theme.accentBlue}
+              />
+              <ThemedText variant="small" themeColor="muted" numberOfLines={1}>
+                {entry.nextProblem ? `Next: ${entry.nextProblem.title}` : 'Complete in feed'}
+              </ThemedText>
+            </PressableScale>
+          ))}
+        </ScrollView>
+      </View>
+
+      {/* Scoped Search + Smooth Catalog */}
+      <View style={styles.section}>
+        <SectionHeader
+          title="Catalog"
+          subtitle={`Curated local set · ${filtered.length} shown`}
+        />
+
+        <View style={[styles.searchBar, { backgroundColor: theme.backgroundElement }]}>
+          <Search size={16} color={theme.muted} strokeWidth={1.75} />
+          <TextInput
+            value={searchQuery}
+            onChangeText={setSearchQuery}
+            placeholder="Search problems or topics…"
+            placeholderTextColor={theme.textMuted}
+            returnKeyType="search"
+            style={[styles.searchInput, { color: theme.text }]}
+          />
+          {searchQuery.length > 0 ? (
+            <Pressable
+              onPress={() => setSearchQuery('')}
+              hitSlop={8}
+              accessibilityLabel="Clear search"
+            >
+              <X size={15} color={theme.muted} strokeWidth={1.75} />
+            </Pressable>
+          ) : null}
+        </View>
+
+        <SegmentedControl
+          options={DIFFICULTIES}
+          value={difficulty}
+          onChange={setDifficulty}
+          accessibilityLabel="Filter catalog by difficulty"
+        />
+
+        <ScrollView
+          horizontal
+          showsHorizontalScrollIndicator={false}
+          overScrollMode="never"
+          style={styles.topicScroll}
+          contentContainerStyle={styles.topicRow}
+        >
+          <TopicChip
+            label="All topics"
+            selected={topic === null}
+            onPress={() => {
+              hapticTick();
+              setTopic(null);
+            }}
+          />
+          {TOPICS_FIXTURE.map((option) => (
+            <TopicChip
+              key={option}
+              label={option}
+              selected={topic === option}
+              onPress={() => {
+                hapticTick();
+                setTopic(option);
+              }}
+            />
+          ))}
+        </ScrollView>
+
+        {query.isPending ? (
+          <LoadingState label="Loading catalog…" />
+        ) : query.isError ? (
+          <ErrorState
+            message="The problem list could not be loaded."
+            onRetry={() => query.refetch()}
+          />
+        ) : filtered.length === 0 ? (
+          <EmptyState
+            icon={Filter}
+            title="No problems match"
+            description="Try a different difficulty, topic, or search query."
+            actionLabel="Clear filters"
+            onAction={clearFilters}
+          />
+        ) : (
+          <Card padded={false}>
+            {filtered.map((problem, index) => (
+              <ProblemRow key={problem.id} problem={problem} divider={index > 0} />
+            ))}
+          </Card>
+        )}
+      </View>
+    </View>
+  );
+}
+
+const ProblemRow = memo(function ProblemRow({
+  problem,
+  divider,
+}: {
+  problem: Problem;
+  divider: boolean;
+}) {
+  return (
+    <ListRow
+      divider={divider}
+      onPress={() => {
+        hapticTick();
+        router.push({
+          pathname: '/focus',
+          params: { title: problem.title, difficulty: problem.difficulty },
+        });
+      }}
+      title={
+        <ThemedText variant="heading" numberOfLines={1}>
+          {problem.title}
+        </ThemedText>
+      }
+      subtitle={
+        <ThemedText variant="small" themeColor="muted" numberOfLines={1}>
+          {problem.topics.join(' · ')}
+        </ThemedText>
+      }
+      meta={
+        <>
+          <DifficultyPill difficulty={problem.difficulty} size="sm" />
+          <ThemedText variant="small" themeColor="muted">
+            {problem.acceptance}% · ~{problem.estimatedMinutes}m
+          </ThemedText>
+        </>
+      }
+    />
+  );
+});
+
+function TopicChip({
+  label,
+  selected,
+  onPress,
+}: {
+  label: string;
+  selected: boolean;
+  onPress: () => void;
+}) {
+  const theme = useTheme();
+  return (
+    <Pressable
+      onPress={onPress}
+      accessibilityRole="tab"
+      accessibilityState={{ selected }}
+      style={({ pressed }) => [
+        styles.topicChip,
+        { backgroundColor: selected ? theme.primaryBg : theme.track },
+        pressed && styles.pressed,
+      ]}
+    >
+      <ThemedText
+        variant="label"
+        style={{ color: selected ? theme.primaryText : theme.muted }}
+        numberOfLines={1}
+      >
+        {label}
+      </ThemedText>
+    </Pressable>
+  );
+}
+
 const styles = StyleSheet.create({
-  searchBar: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 10,
-    borderRadius: Radius.pill,
-    paddingHorizontal: 16,
-    height: 44,
-  },
-  searchInput: {
-    flex: 1,
-    fontFamily: Fonts.regular,
-    fontSize: 14.5,
-    height: '100%',
-  },
-  topCard: {
-    gap: 12,
+  progressStrip: {
+    gap: 8,
   },
   goalTop: {
     flexDirection: 'row',
-    alignItems: 'baseline',
-    justifyContent: 'space-between',
-    gap: Spacing.two,
-  },
-  timerRow: {
-    flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    gap: 10,
   },
-  timerLeft: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 10,
-  },
-  presetRow: {
-    flexDirection: 'row',
-    gap: 4,
-  },
-  timerPreset: {
-    borderRadius: Radius.pill,
-    paddingVertical: 4,
-    paddingHorizontal: 8,
-  },
-  timerActions: {
-    flexDirection: 'row',
-    gap: 8,
+  modeStack: {
+    gap: 20,
   },
   section: {
     gap: 10,
   },
-  headerTrailing: {
+  flex1: {
+    flex: 1,
+  },
+  footnote: {
+    textAlign: 'center',
+    paddingHorizontal: 8,
+  },
+  heroCard: {
+    gap: 12,
+    padding: 20,
+  },
+  heroTop: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+  },
+  heroTag: {
+    paddingHorizontal: 10,
+    paddingVertical: 4,
+    borderRadius: Radius.pill,
+    backgroundColor: 'rgba(255,255,255,0.12)',
+  },
+  heroDismiss: {
+    width: 32,
+    height: 32,
+    borderRadius: 16,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  heroTitle: {
+    color: '#FFFFFF',
+  },
+  heroBody: {
+    color: 'rgba(255,255,255,0.74)',
+    lineHeight: 20,
+  },
+  heroActions: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 10,
+    marginTop: 4,
   },
-  titleRow: {
+  heroPrimaryBtn: {
+    flex: 1,
+    height: 44,
+    borderRadius: Radius.pill,
+    backgroundColor: '#FFFFFF',
     flexDirection: 'row',
     alignItems: 'center',
+    justifyContent: 'center',
     gap: 6,
+    paddingLeft: 16,
+    paddingRight: 14,
   },
-  flex1: {
-    flex: 1,
+  heroGhostBtn: {
+    height: 44,
+    borderRadius: Radius.pill,
+    borderWidth: 1,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 6,
+    paddingHorizontal: 16,
   },
   dismissBtn: {
     padding: 4,
   },
-  catalogToggle: {
+  queueHeader: {
     flexDirection: 'row',
     alignItems: 'center',
-    justifyContent: 'space-between',
-    gap: 10,
+    gap: 12,
     paddingHorizontal: 2,
-  },
-  topicScroll: {
-    marginHorizontal: -Spacing.gutter,
-  },
-  topicRow: {
-    flexDirection: 'row',
-    gap: Spacing.three,
-    paddingHorizontal: Spacing.gutter,
-  },
-  topicTab: {
-    paddingBottom: 6,
-    borderBottomWidth: 1.5,
-    borderBottomColor: 'transparent',
   },
   addCard: {
     gap: 10,
   },
   formInput: {
-    borderRadius: Radius.sm,
-    paddingHorizontal: 12,
-    paddingVertical: 10,
+    borderRadius: Radius.md,
+    borderWidth: 1,
+    paddingHorizontal: 14,
+    paddingVertical: 11,
     fontFamily: Fonts.regular,
-    fontSize: 14,
+    fontSize: 14.5,
   },
   chipRow: {
     flexDirection: 'row',
@@ -1023,23 +1166,23 @@ const styles = StyleSheet.create({
   },
   smallChip: {
     borderRadius: Radius.pill,
-    paddingVertical: 5,
-    paddingHorizontal: 10,
+    paddingVertical: 6,
+    paddingHorizontal: 11,
   },
   saveBtn: {
+    height: 44,
     borderRadius: Radius.pill,
     alignItems: 'center',
-    paddingVertical: 10,
-  },
-  emptyUpsolve: {
-    padding: 16,
+    justifyContent: 'center',
+    marginTop: 2,
   },
   checkRow: {
     flexDirection: 'row',
     alignItems: 'center',
     paddingHorizontal: 16,
-    paddingVertical: 12,
-    gap: 8,
+    paddingVertical: 14,
+    gap: 10,
+    minHeight: 58,
   },
   checkTap: {
     flex: 1,
@@ -1048,9 +1191,9 @@ const styles = StyleSheet.create({
     gap: 12,
   },
   checkCircle: {
-    width: 20,
-    height: 20,
-    borderRadius: 10,
+    width: 22,
+    height: 22,
+    borderRadius: 11,
     borderWidth: 1.5,
     alignItems: 'center',
     justifyContent: 'center',
@@ -1062,7 +1205,7 @@ const styles = StyleSheet.create({
   inlineMeta: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: Spacing.two,
+    gap: 8,
   },
   deleteBtn: {
     padding: 6,
@@ -1075,141 +1218,61 @@ const styles = StyleSheet.create({
   },
   sm2Btn: {
     flex: 1,
-    paddingVertical: 6,
+    paddingVertical: 8,
     borderRadius: Radius.sm,
     alignItems: 'center',
     justifyContent: 'center',
   },
-  pressed: {
-    opacity: 0.6,
+  roadmapScroll: {
+    marginHorizontal: -Spacing.gutter,
   },
-});
-
-function PatternRoadmapSection({ lcSnapshot }: { lcSnapshot: LeetCodeSnapshot | null }) {
-  const theme = useTheme();
-  const [open, setOpen] = useState(false);
-
-  const roadmap = useMemo(() => {
-    const slugs = (lcSnapshot?.recentAccepted ?? []).map((s) => s.titleSlug);
-    const titles = (lcSnapshot?.recentAccepted ?? []).map((s) => s.title);
-    return evaluateRoadmapProgress(slugs, titles);
-  }, [lcSnapshot]);
-
-  const totalSolved = roadmap.reduce((acc, r) => acc + r.solvedCount, 0);
-  const totalCount = roadmap.reduce((acc, r) => acc + r.totalCount, 0);
-
-  return (
-    <View style={styles.section}>
-      <Pressable
-        onPress={() => {
-          hapticTick();
-          setOpen((prev) => !prev);
-        }}
-        accessibilityRole="button"
-        accessibilityState={{ expanded: open }}
-        style={styles.catalogToggle}
-      >
-        <View style={styles.flex1}>
-          <View style={roadmapStyles.titleRow}>
-            <Layers size={16} color={theme.strong} strokeWidth={1.75} />
-            <ThemedText variant="section">Pattern roadmap</ThemedText>
-          </View>
-          <ThemedText variant="small" themeColor="muted">
-            Offline curated classics · {totalSolved}/{totalCount} matched in feed
-          </ThemedText>
-        </View>
-        {open ? (
-          <ChevronUp size={18} color={theme.muted} strokeWidth={1.75} />
-        ) : (
-          <ChevronDown size={18} color={theme.muted} strokeWidth={1.75} />
-        )}
-      </Pressable>
-
-      {open ? (
-        <Card padded={false}>
-          {roadmap.map((entry, idx) => (
-            <View key={entry.pattern.id}>
-              {idx > 0 ? <Divider /> : null}
-              <View style={roadmapStyles.patternRow}>
-                <View style={roadmapStyles.patternTop}>
-                  <ThemedText variant="heading">{entry.pattern.title}</ThemedText>
-                  <ThemedText variant="code" themeColor="muted">
-                    {entry.solvedCount}/{entry.totalCount}
-                  </ThemedText>
-                </View>
-                <ProgressBar
-                  value={entry.solvedCount}
-                  max={entry.totalCount}
-                  height={4}
-                  color={entry.solvedCount === entry.totalCount ? theme.success : theme.accentBlue}
-                />
-                <View style={roadmapStyles.patternFoot}>
-                  <ThemedText
-                    variant="small"
-                    themeColor="muted"
-                    numberOfLines={1}
-                    style={styles.flex1}
-                  >
-                    {entry.nextProblem
-                      ? `Next: ${entry.nextProblem.title}`
-                      : 'Pattern complete in feed'}
-                  </ThemedText>
-                  {entry.nextProblem ? (
-                    <Pressable
-                      onPress={() =>
-                        router.push({
-                          pathname: '/focus',
-                          params: {
-                            title: entry.nextProblem!.title,
-                            difficulty: entry.nextProblem!.difficulty,
-                          },
-                        })
-                      }
-                      style={[roadmapStyles.focusChip, { backgroundColor: theme.track }]}
-                    >
-                      <Timer size={12} color={theme.strong} strokeWidth={1.8} />
-                      <ThemedText variant="eyebrow" themeColor="strong">
-                        Focus
-                      </ThemedText>
-                    </Pressable>
-                  ) : null}
-                </View>
-              </View>
-            </View>
-          ))}
-        </Card>
-      ) : null}
-    </View>
-  );
-}
-
-const roadmapStyles = StyleSheet.create({
-  titleRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 7,
+  roadmapContent: {
+    paddingHorizontal: Spacing.gutter,
+    gap: 10,
   },
-  patternRow: {
-    paddingHorizontal: 16,
-    paddingVertical: 12,
-    gap: 8,
+  roadmapCard: {
+    width: 210,
+    borderRadius: Radius.lg,
+    padding: 14,
+    gap: 10,
   },
-  patternTop: {
+  roadmapTop: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-  },
-  patternFoot: {
-    flexDirection: 'row',
-    alignItems: 'center',
     gap: 8,
   },
-  focusChip: {
+  searchBar: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 4,
-    paddingHorizontal: 8,
-    paddingVertical: 4,
+    gap: 10,
+    borderRadius: Radius.md,
+    paddingHorizontal: 14,
+    minHeight: 46,
+  },
+  searchInput: {
+    flex: 1,
+    fontFamily: Fonts.regular,
+    fontSize: 15,
+    paddingVertical: 10,
+  },
+  topicScroll: {
+    marginHorizontal: -Spacing.gutter,
+  },
+  topicRow: {
+    flexDirection: 'row',
+    gap: 8,
+    paddingHorizontal: Spacing.gutter,
+    paddingVertical: 2,
+  },
+  topicChip: {
+    paddingVertical: 7,
+    paddingHorizontal: 13,
     borderRadius: Radius.pill,
+    minHeight: 34,
+    justifyContent: 'center',
+  },
+  pressed: {
+    opacity: 0.65,
   },
 });
