@@ -5,8 +5,8 @@ import type { LucideIcon } from 'lucide-react-native';
 
 import { ThemedText } from './themed-text';
 
-import { Hairline, Radius, Spacing, withAlpha } from '@/constants/theme';
-import { useTheme } from '@/hooks/use-theme';
+import { Radius, Shadow, Spacing, withAlpha } from '@/constants/theme';
+import { useColorSchemePreference, useTheme } from '@/hooks/use-theme';
 
 type EmptyStateProps = {
   title: string;
@@ -25,17 +25,18 @@ export function EmptyState({
   onAction,
 }: EmptyStateProps) {
   const theme = useTheme();
+  const isDark = useColorSchemePreference() === 'dark';
 
   return (
     <View style={styles.wrap}>
-      <View style={[styles.iconCircle, { backgroundColor: theme.backgroundSecondary }]}>
-        <Icon size={22} color={theme.textSecondary} strokeWidth={1.75} />
+      <View style={[styles.iconCircle, { backgroundColor: theme.track }]}>
+        <Icon size={22} color={theme.strong} strokeWidth={1.75} />
       </View>
       <ThemedText variant="heading" style={styles.center}>
         {title}
       </ThemedText>
       {description ? (
-        <ThemedText variant="small" themeColor="textSecondary" style={styles.center}>
+        <ThemedText variant="small" themeColor="muted" style={styles.center}>
           {description}
         </ThemedText>
       ) : null}
@@ -45,7 +46,8 @@ export function EmptyState({
           accessibilityRole="button"
           style={({ pressed }) => [
             styles.action,
-            { backgroundColor: theme.backgroundElement, borderColor: theme.borderStrong },
+            { backgroundColor: theme.backgroundElement },
+            isDark ? Shadow.circleDark : Shadow.circle,
             pressed && styles.pressed,
           ]}
         >
@@ -85,11 +87,12 @@ export function ErrorState({
   onRetry,
 }: ErrorStateProps) {
   const theme = useTheme();
+  const isDark = useColorSchemePreference() === 'dark';
 
   return (
     <View style={styles.wrap}>
       <View
-        style={[styles.iconCircle, { backgroundColor: withAlpha(theme.danger, 0.1) }]}
+        style={[styles.iconCircle, { backgroundColor: withAlpha(theme.danger, 0.12) }]}
         accessibilityRole="alert"
       >
         <TriangleAlert size={22} color={theme.danger} strokeWidth={1.75} />
@@ -97,7 +100,7 @@ export function ErrorState({
       <ThemedText variant="heading" style={styles.center}>
         Something went wrong
       </ThemedText>
-      <ThemedText variant="small" themeColor="textSecondary" style={styles.center}>
+      <ThemedText variant="small" themeColor="muted" style={styles.center}>
         {message}
       </ThemedText>
       {onRetry ? (
@@ -106,11 +109,12 @@ export function ErrorState({
           accessibilityRole="button"
           style={({ pressed }) => [
             styles.action,
-            { backgroundColor: theme.backgroundElement, borderColor: theme.borderStrong },
+            { backgroundColor: theme.backgroundElement },
+            isDark ? Shadow.circleDark : Shadow.circle,
             pressed && styles.pressed,
           ]}
         >
-          <RotateCcw size={14} color={theme.text} strokeWidth={2} />
+          <RotateCcw size={14} color={theme.strong} strokeWidth={2} />
           <ThemedText variant="smallBold">Try again</ThemedText>
         </Pressable>
       ) : null}
@@ -143,10 +147,7 @@ export function Notice({ tone = 'info', children, icon: Icon }: NoticeProps) {
 
   return (
     <View
-      style={[
-        styles.notice,
-        { backgroundColor: withAlpha(color, 0.08), borderColor: withAlpha(color, 0.22) },
-      ]}
+      style={[styles.notice, { backgroundColor: withAlpha(color, 0.09) }]}
       accessibilityRole={tone === 'error' ? 'alert' : 'text'}
     >
       {Icon ? <Icon size={15} color={color} strokeWidth={2} /> : null}
@@ -179,10 +180,9 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     gap: Spacing.one + 2,
     marginTop: Spacing.two,
-    paddingVertical: Spacing.two,
+    paddingVertical: 9,
     paddingHorizontal: Spacing.four,
     borderRadius: Radius.pill,
-    borderWidth: Hairline,
   },
   pressed: {
     opacity: 0.62,
@@ -191,9 +191,8 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'flex-start',
     gap: Spacing.two,
-    borderWidth: Hairline,
     borderRadius: Radius.md,
-    paddingVertical: Spacing.two,
+    paddingVertical: 10,
     paddingHorizontal: Spacing.three,
   },
   noticeBody: {

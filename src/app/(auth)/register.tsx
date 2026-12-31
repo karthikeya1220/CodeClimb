@@ -36,8 +36,6 @@ export default function RegisterScreen() {
   const show = (key: keyof typeof touched, check: ValidationResult) =>
     (touched[key] || submitted) && !check.ok ? check.error : null;
 
-  const canSubmit = emailCheck.ok && passwordCheck.ok && confirmationCheck.ok;
-
   const onSubmit = () => {
     setSubmitted(true);
     clearError();
@@ -163,7 +161,6 @@ export default function RegisterScreen() {
         label="Create Account"
         icon={<UserPlus size={17} color="#F5F5F7" strokeWidth={1.75} />}
         onPress={onSubmit}
-        disabled={!canSubmit}
         busy={busy}
       />
 

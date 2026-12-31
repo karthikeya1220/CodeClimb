@@ -28,8 +28,6 @@ export default function LoginScreen() {
   const passwordError =
     (touched.password || submitted) && !passwordCheck.ok ? passwordCheck.error : null;
 
-  const canSubmit = emailCheck.ok && passwordCheck.ok;
-
   const onSubmit = () => {
     setSubmitted(true);
     clearError();
@@ -105,7 +103,6 @@ export default function LoginScreen() {
         label="Sign In"
         icon={<LogIn size={17} color="#F5F5F7" strokeWidth={1.75} />}
         onPress={onSubmit}
-        disabled={!canSubmit}
         busy={busy}
       />
 

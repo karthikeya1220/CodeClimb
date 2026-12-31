@@ -1,4 +1,4 @@
-import { Link } from 'expo-router';
+import { router } from 'expo-router';
 import { Eye, EyeOff } from 'lucide-react-native';
 import { useEffect, useState, type ReactNode } from 'react';
 import {
@@ -11,7 +11,6 @@ import {
   Text,
   TextInput,
   View,
-  type LayoutChangeEvent,
   type TextInputProps,
 } from 'react-native';
 import Animated, {
@@ -22,13 +21,13 @@ import Animated, {
   withTiming,
 } from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import Svg, { Defs, LinearGradient, Path, Rect, Stop } from 'react-native-svg';
+import Svg, { Defs, LinearGradient, Path, Stop } from 'react-native-svg';
 
 import { PressableScale } from './pressable-scale';
 
 import { Fonts } from '@/constants/theme';
 
-const WAVE_HEIGHT = 96;
+const WAVE_HEIGHT = 84;
 const EASE_OUT = Easing.bezier(0.23, 1, 0.32, 1);
 
 type AuthShellProps = {
@@ -42,21 +41,23 @@ type AuthShellProps = {
 };
 
 /**
- * High-contrast sculpted auth layout:
- * Pure white asymmetric wave header transitioning into a deep obsidian (#070707)
- * lower canvas, paired with a single UI-thread form settle animation.
+ * High-contrast split auth shell:
+ * - Pure white top header aligned to the same `maxWidth: 400` column as the
+ *   form so wide screens never fling the logo/action apart.
+ * - Organic SVG wave transitioning seamlessly into deep obsidian (`#070707`).
+ * - Single UI-thread form settle animation respecting Reduced Motion.
  */
 export function AuthShell({ title, topAction, children }: AuthShellProps) {
   const insets = useSafeAreaInsets();
-  const formY = useSharedValue(14);
+  const formY = useSharedValue(12);
   const formOpacity = useSharedValue(0);
 
   useEffect(() => {
     formOpacity.set(
-      withTiming(1, { duration: 240, easing: EASE_OUT, reduceMotion: ReduceMotion.System }),
+      withTiming(1, { duration: 220, easing: EASE_OUT, reduceMotion: ReduceMotion.System }),
     );
     formY.set(
-      withTiming(0, { duration: 280, easing: EASE_OUT, reduceMotion: ReduceMotion.System }),
+      withTiming(0, { duration: 260, easing: EASE_OUT, reduceMotion: ReduceMotion.System }),
     );
   }, [formOpacity, formY]);
 
@@ -78,41 +79,45 @@ export function AuthShell({ title, topAction, children }: AuthShellProps) {
           showsVerticalScrollIndicator={false}
           bounces={false}
         >
-          {/* White sculptural header */}
-          <View style={[styles.topBand, { paddingTop: Math.max(insets.top, 20) + 14 }]}>
-            <View style={styles.topNav}>
-              <BrandMark />
-              {topAction ? (
-                <Link href={topAction.href} asChild>
+          {/* White top header locked to the same editorial column as the form */}
+          <View style={[styles.topBand, { paddingTop: Math.max(insets.top, 20) + 12 }]}>
+            <View style={styles.topInner}>
+              <View style={styles.topNav}>
+                <BrandMark />
+                {topAction ? (
                   <Pressable
+                    onPress={() => router.push(topAction.href)}
                     accessibilityRole="link"
                     accessibilityLabel={topAction.label}
-                    hitSlop={8}
                     style={({ pressed }) => [styles.topAction, pressed && styles.pressed]}
                   >
-                    {topAction.icon}
-                    <Text style={styles.topActionLabel}>{topAction.label}</Text>
+                    <View style={styles.topActionInner}>
+                      <View style={styles.topIconBox}>{topAction.icon}</View>
+                      <Text style={styles.topActionLabel}>{topAction.label}</Text>
+                    </View>
                   </Pressable>
-                </Link>
-              ) : (
-                <View />
-              )}
-            </View>
+                ) : (
+                  <View style={styles.topActionPlaceholder} />
+                )}
+              </View>
 
-            <Text style={styles.title}>{title}</Text>
+              <Text style={styles.title} accessibilityRole="header">
+                {title}
+              </Text>
+            </View>
           </View>
 
-          {/* Asymmetric organic wave (dips center-left, sweeps high on right) */}
+          {/* Organic curved transition wave (white -> obsidian) */}
           <View style={styles.waveWrap} pointerEvents="none">
-            <Svg width="100%" height={WAVE_HEIGHT} viewBox="0 0 390 96" preserveAspectRatio="none">
+            <Svg width="100%" height={WAVE_HEIGHT} viewBox="0 0 390 84" preserveAspectRatio="none">
               <Path
-                d="M0,0 L390,0 L390,4 C364,28 332,48 292,50 C252,52 228,88 182,88 C132,88 112,50 68,48 C38,46 16,34 0,24 Z"
+                d="M0,0 L390,0 L390,4 C362,24 330,42 290,44 C250,46 226,78 184,78 C136,78 114,44 70,42 C40,40 18,30 0,20 Z"
                 fill="#FFFFFF"
               />
             </Svg>
           </View>
 
-          {/* Deep obsidian lower form canvas */}
+          {/* Deep obsidian lower form area */}
           <View style={[styles.formArea, { paddingBottom: Math.max(insets.bottom, 24) + 28 }]}>
             <Animated.View style={[styles.formInner, formAnimatedStyle]}>{children}</Animated.View>
           </View>
@@ -125,7 +130,13 @@ export function AuthShell({ title, topAction, children }: AuthShellProps) {
 /** Minimal geometric 4-node CodeClimb mark in pure ink. */
 function BrandMark() {
   return (
-    <Svg width={28} height={28} viewBox="0 0 28 28" accessibilityLabel="CodeClimb">
+    <Svg
+      width={28}
+      height={28}
+      viewBox="0 0 28 28"
+      accessibilityRole="image"
+      accessibilityLabel="CodeClimb"
+    >
       <Path
         d="M9.5 3.5 C12.5 5.2, 15.5 5.2, 18.5 3.5 C21.8 1.6, 26.4 6.2, 24.5 9.5 C22.8 12.5, 22.8 15.5, 24.5 18.5 C26.4 21.8, 21.8 26.4, 18.5 24.5 C15.5 22.8, 12.5 22.8, 9.5 24.5 C6.2 26.4, 1.6 21.8, 3.5 18.5 C5.2 15.5, 5.2 12.5, 3.5 9.5 C1.6 6.2, 6.2 1.6, 9.5 3.5 Z"
         fill="#0D0D0F"
@@ -142,8 +153,10 @@ type DarkPillFieldProps = TextInputProps & {
 };
 
 /**
- * Tactile sculpted dark pill input with balanced centered text, subtle top
- * inset sheen, and built-in password visibility toggle when `secureTextEntry`.
+ * Accessible dark pill input:
+ * - Visible >=3:1 boundary border in resting, focus, and error states.
+ * - Centered text with balanced 44x44 password toggle touch target.
+ * - Clear live-region error announcement (`accessibilityRole="alert"`).
  */
 export function DarkPillField({
   label,
@@ -168,7 +181,8 @@ export function DarkPillField({
         <TextInput
           accessibilityLabel={label}
           autoCapitalize="none"
-          placeholderTextColor="#7A7A82"
+          autoCorrect={false}
+          placeholderTextColor="#8B8B94"
           secureTextEntry={isPassword && !revealed}
           onFocus={(event) => {
             setFocused(true);
@@ -184,21 +198,20 @@ export function DarkPillField({
         {isPassword ? (
           <Pressable
             onPress={() => setRevealed((prev) => !prev)}
-            hitSlop={10}
             accessibilityRole="button"
             accessibilityLabel={revealed ? 'Hide password' : 'Show password'}
             style={({ pressed }) => [styles.eyeBtn, pressed && styles.pressed]}
           >
             {revealed ? (
-              <EyeOff size={17} color="#9A9AA2" strokeWidth={1.75} />
+              <EyeOff size={18} color="#B4B4BC" strokeWidth={1.75} />
             ) : (
-              <Eye size={17} color="#9A9AA2" strokeWidth={1.75} />
+              <Eye size={18} color="#B4B4BC" strokeWidth={1.75} />
             )}
           </Pressable>
         ) : null}
       </View>
       {error ? (
-        <Text style={styles.fieldError} accessibilityRole="alert">
+        <Text style={styles.fieldError} accessibilityRole="alert" accessibilityLiveRegion="polite">
           {error}
         </Text>
       ) : hint ? (
@@ -218,8 +231,9 @@ type GradientPillButtonProps = {
 };
 
 /**
- * Signature obsidian pill button with a **measured**, unstretched multi-stop
- * spectrum border (`#9B5CFF → #E85D9A → #FF9F43`) and UI-thread press scale.
+ * Full-width obsidian pill button with a crisp frame-0 spectrum border ring.
+ * Uses pure nested Views + a tiny corner-safe linear gradient background (no
+ * `onLayout` flicker or unrendered frame-0 border!).
  */
 export function GradientPillButton({
   label,
@@ -230,57 +244,44 @@ export function GradientPillButton({
   accessibilityLabel,
 }: GradientPillButtonProps) {
   const inactive = disabled || busy;
-  const [size, setSize] = useState({ width: 0, height: 52 });
-
-  const handleLayout = (event: LayoutChangeEvent) => {
-    const { width, height } = event.nativeEvent.layout;
-    if (width !== size.width || height !== size.height) {
-      setSize({ width, height });
-    }
-  };
-
-  const rx = Math.max(0, (size.height - 1.5) / 2);
 
   return (
     <PressableScale
       onPress={onPress}
       disabled={inactive}
       pressedScale={0.97}
-      onLayout={handleLayout}
+      containerStyle={styles.gradBtnOuter}
       accessibilityRole="button"
       accessibilityLabel={accessibilityLabel ?? label}
       accessibilityState={{ disabled: inactive, busy }}
-      style={[styles.gradBtnWrap, inactive && styles.gradBtnDisabled]}
+      style={[styles.gradBtnShell, inactive && styles.gradBtnDisabled]}
     >
-      {size.width > 0 ? (
-        <Svg
-          style={StyleSheet.absoluteFill}
-          width={size.width}
-          height={size.height}
-          pointerEvents="none"
-        >
-          <Defs>
-            <LinearGradient id="codeclimbAuthBorder" x1="0%" y1="0%" x2="100%" y2="0%">
-              <Stop offset="0%" stopColor="#9B5CFF" />
-              <Stop offset="50%" stopColor="#E85D9A" />
-              <Stop offset="100%" stopColor="#FF9F43" />
-            </LinearGradient>
-          </Defs>
-          <Rect
-            x={0.75}
-            y={0.75}
-            width={size.width - 1.5}
-            height={size.height - 1.5}
-            rx={rx}
-            ry={rx}
-            fill="#0B0B0D"
-            stroke="url(#codeclimbAuthBorder)"
-            strokeWidth={1.5}
-          />
-        </Svg>
-      ) : null}
-      <View style={styles.gradBtnInner}>
-        {busy ? <ActivityIndicator size="small" color="#F5F5F7" /> : icon}
+      {/* Spectrum gradient ring behind the inner obsidian pill */}
+      <Svg
+        style={StyleSheet.absoluteFill}
+        width="100%"
+        height="100%"
+        viewBox="0 0 100 10"
+        preserveAspectRatio="none"
+        pointerEvents="none"
+      >
+        <Defs>
+          <LinearGradient id="ccAuthRing" x1="0%" y1="0%" x2="100%" y2="0%">
+            <Stop offset="0%" stopColor="#9B5CFF" />
+            <Stop offset="50%" stopColor="#E85D9A" />
+            <Stop offset="100%" stopColor="#FF9F43" />
+          </LinearGradient>
+        </Defs>
+        <Path d="M0,0 L100,0 L100,10 L0,10 Z" fill="url(#ccAuthRing)" />
+      </Svg>
+
+      {/* Inner obsidian pill inset by 1.5px -> razor-sharp uniform border at every width */}
+      <View style={[styles.gradBtnInner, icon ? styles.gradBtnWithIcon : null]}>
+        {busy ? (
+          <ActivityIndicator size="small" color="#F5F5F7" />
+        ) : icon ? (
+          <View style={styles.btnIconBox}>{icon}</View>
+        ) : null}
         <Text style={styles.gradBtnLabel}>{label}</Text>
       </View>
     </PressableScale>
@@ -302,47 +303,71 @@ const styles = StyleSheet.create({
   topBand: {
     backgroundColor: '#FFFFFF',
     paddingHorizontal: 24,
-    paddingBottom: 16,
-    gap: 36,
+    paddingBottom: 14,
+    alignItems: 'center',
+  },
+  topInner: {
+    width: '100%',
+    maxWidth: 400,
+    gap: 28,
   },
   topNav: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
+    minHeight: 44,
   },
   topAction: {
+    minHeight: 44,
+    justifyContent: 'center',
+    paddingLeft: 8,
+    paddingRight: 2,
+  },
+  topActionInner: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 7,
-    paddingVertical: 6,
-    paddingHorizontal: 4,
+    gap: 6,
+  },
+  topIconBox: {
+    width: 20,
+    height: 20,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  topActionPlaceholder: {
+    width: 44,
+    height: 44,
   },
   topActionLabel: {
     fontFamily: Fonts.medium,
-    fontSize: 14.5,
+    fontSize: 15,
+    lineHeight: 20,
     fontWeight: '500',
     color: '#111110',
     letterSpacing: -0.2,
+    includeFontPadding: false,
+    textAlignVertical: 'center',
   },
   title: {
     fontFamily: Fonts.semiBold,
-    fontSize: 34,
-    lineHeight: 40,
+    fontSize: 32,
+    lineHeight: 38,
     fontWeight: '600',
     color: '#0D0D0F',
-    letterSpacing: -1.0,
+    letterSpacing: -0.9,
     textAlign: 'center',
   },
   waveWrap: {
     backgroundColor: '#070707',
     marginTop: -1,
     height: WAVE_HEIGHT,
+    width: '100%',
   },
   formArea: {
     flex: 1,
     backgroundColor: '#070707',
     paddingHorizontal: 24,
-    paddingTop: 24,
+    paddingTop: 22,
     alignItems: 'center',
   },
   formInner: {
@@ -354,22 +379,22 @@ const styles = StyleSheet.create({
     gap: 8,
   },
   fieldLabel: {
-    fontFamily: Fonts.regular,
+    fontFamily: Fonts.medium,
     fontSize: 13.5,
-    color: '#9A9AA2',
+    fontWeight: '500',
+    color: '#B2B2BA',
     textAlign: 'center',
     letterSpacing: 0.1,
   },
   inputWrap: {
     flexDirection: 'row',
     alignItems: 'center',
-    backgroundColor: '#1E1E21',
+    backgroundColor: '#19191C',
     borderRadius: 999,
     height: 52,
-    paddingHorizontal: 18,
+    paddingHorizontal: 6,
     borderWidth: 1,
-    borderColor: 'transparent',
-    borderTopColor: 'rgba(255, 255, 255, 0.08)',
+    borderColor: 'rgba(255, 255, 255, 0.16)',
   },
   input: {
     flex: 1,
@@ -378,59 +403,83 @@ const styles = StyleSheet.create({
     fontSize: 15,
     color: '#F5F5F7',
     textAlign: 'center',
-    paddingHorizontal: 4,
+    paddingHorizontal: 14,
   },
   inputFocused: {
-    borderColor: 'rgba(255, 255, 255, 0.24)',
-    backgroundColor: '#242428',
+    borderColor: 'rgba(255, 255, 255, 0.52)',
+    backgroundColor: '#212126',
   },
   inputError: {
-    borderColor: '#E06C5F',
+    borderColor: '#E57A6D',
   },
   eyeSpacer: {
-    width: 30,
+    width: 44,
   },
   eyeBtn: {
-    width: 30,
-    height: 30,
+    width: 44,
+    height: 44,
+    borderRadius: 22,
     alignItems: 'center',
     justifyContent: 'center',
   },
   fieldError: {
     fontFamily: Fonts.regular,
     fontSize: 12.5,
-    color: '#E57A6D',
+    lineHeight: 17,
+    color: '#F08A7D',
     textAlign: 'center',
   },
   fieldHint: {
     fontFamily: Fonts.regular,
     fontSize: 12,
-    color: '#8E8E95',
+    lineHeight: 16,
+    color: '#9A9AA2',
     textAlign: 'center',
   },
-  gradBtnWrap: {
-    height: 52,
+  gradBtnOuter: {
+    width: '100%',
+    marginTop: 10,
+  },
+  gradBtnShell: {
+    width: '100%',
+    height: 54,
     borderRadius: 999,
+    padding: 1.5,
     overflow: 'hidden',
-    marginTop: 12,
-    justifyContent: 'center',
-    alignItems: 'center',
+    backgroundColor: '#9B5CFF',
   },
   gradBtnDisabled: {
-    opacity: 0.45,
+    opacity: 0.55,
   },
   gradBtnInner: {
+    flex: 1,
+    borderRadius: 999,
+    backgroundColor: '#0B0B0D',
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
-    gap: 9,
+    gap: 8,
+    paddingHorizontal: 22,
+  },
+  gradBtnWithIcon: {
+    paddingLeft: 20,
+    paddingRight: 22,
+  },
+  btnIconBox: {
+    width: 18,
+    height: 18,
+    alignItems: 'center',
+    justifyContent: 'center',
   },
   gradBtnLabel: {
     fontFamily: Fonts.medium,
     fontSize: 15.5,
+    lineHeight: 20,
     fontWeight: '500',
     color: '#F5F5F7',
     letterSpacing: -0.15,
+    includeFontPadding: false,
+    textAlignVertical: 'center',
   },
   pressed: {
     opacity: 0.65,

@@ -38,9 +38,6 @@ export function FocusDonut({ segments, size = 104 }: FocusDonutProps) {
           {segments.map((seg, idx) => {
             const radius = center - strokeWidth / 2 - idx * (strokeWidth + ringGap);
             if (radius <= 6) return null;
-            const circumference = 2 * Math.PI * radius;
-            const pct = Math.min(1, Math.max(0, seg.value) / total);
-            const dashOffset = circumference * (1 - pct);
             return (
               <Circle
                 key={seg.label}
@@ -87,9 +84,7 @@ export function FocusDonut({ segments, size = 104 }: FocusDonutProps) {
                 <View style={[styles.dot, { backgroundColor: seg.color }]} />
                 <ThemedText variant="smallBold">{seg.label}</ThemedText>
               </View>
-              <ThemedText variant="smallBold" themeColor="text">
-                {pct}%
-              </ThemedText>
+              <ThemedText variant="smallBold">{pct}%</ThemedText>
             </View>
           );
         })}

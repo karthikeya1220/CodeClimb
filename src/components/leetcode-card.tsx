@@ -112,13 +112,7 @@ export function LeetCodeCard({ compact = false }: { compact?: boolean }) {
 
       {error ? (
         <View
-          style={[
-            styles.notice,
-            {
-              backgroundColor: withAlpha(theme.warning, 0.08),
-              borderColor: withAlpha(theme.warning, 0.25),
-            },
-          ]}
+          style={[styles.notice, { backgroundColor: withAlpha(theme.warning, 0.09) }]}
           accessibilityRole="alert"
         >
           <ThemedText variant="small" themeColor="textSecondary">
@@ -160,7 +154,7 @@ export function LeetCodeCard({ compact = false }: { compact?: boolean }) {
           </View>
 
           {!compact && snapshot.recentAccepted.length > 0 ? (
-            <View style={[styles.recentSection, { borderTopColor: theme.border }]}>
+            <View style={[styles.recentSection, { borderTopColor: theme.track }]}>
               <ThemedText variant="eyebrow" themeColor="textMuted">
                 Recent accepted
               </ThemedText>
@@ -177,7 +171,7 @@ export function LeetCodeCard({ compact = false }: { compact?: boolean }) {
             </View>
           ) : null}
 
-          <View style={[styles.footer, { borderTopColor: theme.border }]}>
+          <View style={[styles.footer, { borderTopColor: theme.track }]}>
             <ThemedText variant="small" themeColor="textMuted">
               Public GraphQL · Ownership unverified{fromCache ? ' · Cached' : ''}
             </ThemedText>
@@ -231,7 +225,6 @@ const styles = StyleSheet.create({
     gap: Spacing.two,
   },
   notice: {
-    borderWidth: StyleSheet.hairlineWidth,
     borderRadius: Radius.sm,
     paddingVertical: 9,
     paddingHorizontal: 12,
@@ -242,7 +235,7 @@ const styles = StyleSheet.create({
   },
   recentSection: {
     gap: 6,
-    borderTopWidth: StyleSheet.hairlineWidth,
+    borderTopWidth: 1,
     paddingTop: 10,
   },
   recentRow: {
@@ -259,7 +252,7 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'space-between',
     gap: Spacing.two,
-    borderTopWidth: StyleSheet.hairlineWidth,
+    borderTopWidth: 1,
     paddingTop: 10,
   },
   pressed: {

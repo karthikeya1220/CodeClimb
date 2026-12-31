@@ -14,7 +14,6 @@ import { SectionHeader } from '@/components/section-header';
 import { EmptyState } from '@/components/states';
 import { Card } from '@/components/surface';
 import { ThemedText } from '@/components/themed-text';
-import { Spacing } from '@/constants/theme';
 import { useTheme } from '@/hooks/use-theme';
 import { useAuthStore } from '@/store/auth';
 import { useLeetCodeStore } from '@/store/leetcode';

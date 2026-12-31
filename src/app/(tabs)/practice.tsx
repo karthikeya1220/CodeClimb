@@ -14,7 +14,7 @@ import { SegmentedControl, type SegmentedOption } from '@/components/segmented-c
 import { EmptyState, ErrorState, LoadingState } from '@/components/states';
 import { Card, Divider } from '@/components/surface';
 import { ThemedText } from '@/components/themed-text';
-import { Radius, Spacing, withAlpha } from '@/constants/theme';
+import { Spacing, withAlpha } from '@/constants/theme';
 import { PROBLEMS_FIXTURE, TOPICS_FIXTURE } from '@/fixtures/problems';
 import { REVISION_TASKS_FIXTURE } from '@/fixtures/upsolve';
 import { useTheme } from '@/hooks/use-theme';

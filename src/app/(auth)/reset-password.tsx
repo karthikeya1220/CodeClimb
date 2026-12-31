@@ -114,7 +114,6 @@ export default function ResetPasswordScreen() {
         label="Send Reset Link"
         icon={<Mail size={17} color="#F5F5F7" strokeWidth={1.75} />}
         onPress={onSubmit}
-        disabled={!emailCheck.ok}
         busy={busy}
       />
 

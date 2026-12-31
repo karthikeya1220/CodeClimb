@@ -3,7 +3,7 @@ import { StyleSheet, View, type StyleProp, type ViewStyle } from 'react-native';
 
 import { ThemedText } from './themed-text';
 
-import { Hairline, Spacing } from '@/constants/theme';
+import { Spacing } from '@/constants/theme';
 import { useTheme } from '@/hooks/use-theme';
 
 export type MetricProps = {
@@ -58,8 +58,8 @@ export function MetricRow({ children, style, divided = true }: MetricRowProps) {
             styles.cell,
             index > 0 &&
               divided && {
-                borderLeftWidth: Hairline,
-                borderLeftColor: theme.divider,
+                borderLeftWidth: 1,
+                borderLeftColor: theme.track,
                 paddingLeft: Spacing.three,
               },
           ]}
