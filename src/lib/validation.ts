@@ -110,26 +110,6 @@ export function validateDailyGoal(value: number): ValidationResult {
   return { ok: true, value: String(value) };
 }
 
-const GOAL_BOUNDS: Record<GoalType, { min: number; max: number; label: string }> = {
-  solved_count: { min: 1, max: 10_000, label: 'solved problems' },
-  rating: { min: 800, max: 4_000, label: 'rating' },
-  stars: { min: 1, max: 7, label: 'stars' },
-};
-
-export function validateGoalTarget(goalType: GoalType, value: number): ValidationResult {
-  const bounds = GOAL_BOUNDS[goalType];
-  if (!Number.isFinite(value) || !Number.isInteger(value)) {
-    return { ok: false, error: 'Target must be a whole number.' };
-  }
-  if (value < bounds.min || value > bounds.max) {
-    return {
-      ok: false,
-      error: `Target must be between ${bounds.min} and ${bounds.max} ${bounds.label}.`,
-    };
-  }
-  return { ok: true, value: String(value) };
-}
-
 /** Default milestone for new LeetCode accounts. */
 export const DEFAULT_MILESTONES: readonly {
   platform: PlatformId;

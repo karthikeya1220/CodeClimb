@@ -36,6 +36,7 @@ export function FilterChip({
     <PressableScale
       onPress={onPress}
       pressedScale={0.95}
+      hitSlop={{ top: 7, bottom: 7, left: 2, right: 2 }}
       accessibilityLabel={accessibilityLabel ?? label}
       accessibilityRole="button"
       accessibilityState={{ selected }}

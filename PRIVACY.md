@@ -53,6 +53,13 @@ communicates with the configured Supabase project for:
 Access to all three public tables is restricted to the authenticated owner via Postgres Row Level
 Security (RLS).
 
+- **Optional cloud backup (`upsolve_items`, `focus_sessions`, `daily_checklist`,
+  `progress_snapshots`, `user_settings`, `dismissed_recommendations`, `problem_notes`,
+  `solved_problems`):** when you tap **Account & security → Back up to cloud**, the app copies your
+  local review queue, focus sessions with attempt laps, checklist, snapshots, settings, dismissals,
+  problem notes, and solved-problem history to your Supabase account. Every backup table is
+  owner-only through Row Level Security. Backup is opt-in; the local data stays on your device.
+
 ### LeetCode Public GraphQL
 
 When you link and sync a LeetCode username or refresh contests, the device makes direct HTTPS
@@ -69,8 +76,10 @@ Sharing is strictly **user-initiated**:
 - **Progress poster (`Progress → Share`):** captures a local PNG image via `react-native-view-shot`
   and hands it to the device share sheet via `expo-sharing` (or plain text via `Share.share` on web
   or if image sharing is unavailable).
-- **JSON backup (`Progress → Export`):** passes a JSON snapshot of your current LeetCode stats and
-  local daily snapshots to the native `Share.share` sheet.
+- **JSON export (`Progress → Export` or `Account & security → Export my data`):** passes a JSON
+  copy of your current LeetCode stats, local daily snapshots, problem notes, and local-only data (review queue with
+  SM-2 fields, daily checklist, focus sessions, dismissed recommendations, pre-flight checklist) to
+  the native `Share.share` sheet.
 
 ## 4. Notifications
 
@@ -83,6 +92,9 @@ are used.
 - Local SQLite data remains on your device until you clear app storage, disconnect your LeetCode
   username (which clears that user's LeetCode cache), or uninstall the app.
 - Signing out clears in-memory user state and stops active sessions on the device.
-- **Permanent account deletion is not currently implemented in the app.** Users can sign out and
-  disconnect their linked LeetCode username from **Profile → Workspace** (the linked `@username`
-  row).
+- **Permanent account deletion:** open **Profile → Account & security → Delete account** and confirm
+  with your password. This deletes your Supabase auth user and cascades to your profile, linked
+  platform account, goals, and cloud backup rows. It also wipes all user-scoped local SQLite data
+  on this device and cancels scheduled notifications.
+- You can also sign out and disconnect your linked LeetCode username from **Profile → Workspace**
+  (the linked `@username` row) without deleting the account.

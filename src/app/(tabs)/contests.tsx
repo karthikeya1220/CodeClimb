@@ -1,10 +1,13 @@
+import { File, Paths } from 'expo-file-system';
 import { router } from 'expo-router';
+import * as Sharing from 'expo-sharing';
 import { useSQLiteContext } from 'expo-sqlite';
 import {
   ArrowRight,
   Bell,
   BellOff,
   CalendarDays,
+  CalendarPlus,
   Check,
   ChevronDown,
   ChevronUp,
@@ -22,6 +25,7 @@ import {
   Switch,
   View,
 } from 'react-native';
+import Svg, { Circle, Polyline } from 'react-native-svg';
 
 import { CircleButton } from '@/components/circle-button';
 import { ListRow } from '@/components/list-row';
@@ -35,8 +39,10 @@ import { loadPreflightState, PREFLIGHT_ITEMS, togglePreflightItem } from '@/db/p
 import { addUpsolveItem } from '@/db/upsolve';
 import { useTheme } from '@/hooks/use-theme';
 import { useAuthStore } from '@/store/auth';
+import { useLeetCodeStore } from '@/store/leetcode';
 import { hapticSuccess, hapticTick } from '@/utils/haptics';
 import { isContestCacheExpired } from '@/platforms/contests/cache';
+import { buildContestsIcs } from '@/platforms/contests/ics';
 import {
   classifyContestPhase,
   deduplicateContests,
@@ -54,8 +60,10 @@ import {
   type ReminderLeadMinutes,
 } from '@/platforms/contests/reminders';
 import type { ContestItem, ContestPhase } from '@/platforms/contests/types';
+import type { LeetCodeContestHistoryEntry } from '@/platforms/leetcode/types';
 import { useContestsStore } from '@/store/contests';
 import { useRemindersStore } from '@/store/reminders';
+import { useReviewStore } from '@/store/review';
 
 const PHASE_OPTIONS: readonly SegmentedOption<ContestPhase>[] = [
   { value: 'upcoming', label: 'Upcoming' },
@@ -111,6 +119,7 @@ export default function ContestsScreen() {
   const theme = useTheme();
 
   const slice = useContestsStore((state) => state.platforms.leetcode);
+  const lcSnapshot = useLeetCodeStore((state) => state.snapshot);
   const hydrated = useContestsStore((state) => state.hydrated);
   const hydrate = useContestsStore((state) => state.hydrate);
   const refreshAll = useContestsStore((state) => state.refreshAll);
@@ -133,11 +142,20 @@ export default function ContestsScreen() {
   const [nowMs, setNowMs] = useState(() => Date.now());
   const userId = useAuthStore((s) => s.user?.id ?? 'guest');
   const [postMortemAdded, setPostMortemAdded] = useState<string | null>(null);
+  const [calendarNotice, setCalendarNotice] = useState<string | null>(null);
+
+  // Tick fast only while a countdown can actually be on screen (upcoming/live
+  // contest exists); otherwise a slow tick is enough for phase classification.
+  const hasVisibleCountdown = useMemo(() => {
+    const snapshot = slice.snapshot;
+    if (!snapshot) return false;
+    return deduplicateContests(snapshot.contests).some((item) => Date.parse(item.endAtUtc) > nowMs);
+  }, [slice.snapshot, nowMs]);
 
   useEffect(() => {
-    const timer = setInterval(() => setNowMs(Date.now()), 1_000);
+    const timer = setInterval(() => setNowMs(Date.now()), hasVisibleCountdown ? 1_000 : 60_000);
     return () => clearInterval(timer);
-  }, []);
+  }, [hasVisibleCountdown]);
 
   useEffect(() => {
     if (!hydrated) void hydrate(db);
@@ -182,6 +200,31 @@ export default function ContestsScreen() {
       setRefreshing(false);
     }
   }, [db, refreshAll]);
+
+  const handleExportCalendar = async () => {
+    if (!slice.snapshot) return;
+    setCalendarNotice(null);
+    try {
+      hapticTick();
+      const upcoming = deduplicateContests(slice.snapshot.contests)
+        .filter((item) => Date.parse(item.endAtUtc) > nowMs)
+        .sort((a, b) => Date.parse(a.startAtUtc) - Date.parse(b.startAtUtc));
+      const ics = buildContestsIcs(upcoming, { nowMs, calendarName: 'CodeClimb Contests' });
+      const file = new File(Paths.cache, 'codeclimb-contests.ics');
+      await file.write(ics);
+      if (!(await Sharing.isAvailableAsync())) {
+        setCalendarNotice('Calendar sharing is not available on this device.');
+        return;
+      }
+      await Sharing.shareAsync(file.uri, {
+        mimeType: 'text/calendar',
+        UTI: 'public.icalendar',
+        dialogTitle: 'Export contest calendar',
+      });
+    } catch {
+      setCalendarNotice('Could not create the calendar file. Try again.');
+    }
+  };
 
   const scheduledList = useMemo(() => Object.values(reminders), [reminders]);
 
@@ -356,6 +399,35 @@ export default function ContestsScreen() {
         accessibilityLabel="Filter contests by phase"
       />
 
+      <ContestRatingCard history={lcSnapshot?.contestHistory ?? []} />
+
+      <Card padded={false}>
+        <Pressable
+          onPress={() => void handleExportCalendar()}
+          disabled={!slice.snapshot}
+          accessibilityRole="button"
+          accessibilityLabel="Export upcoming contests as a calendar file"
+          style={({ pressed }) => [
+            styles.exportRow,
+            pressed && styles.pressed,
+            !slice.snapshot && { opacity: 0.5 },
+          ]}
+        >
+          <CalendarPlus size={16} color={theme.strong} strokeWidth={1.8} />
+          <View style={styles.settingText}>
+            <ThemedText variant="smallBold">Export calendar (.ics)</ThemedText>
+            <ThemedText variant="eyebrow" themeColor="muted">
+              Upcoming LeetCode contests · import into any calendar app
+            </ThemedText>
+          </View>
+        </Pressable>
+        {calendarNotice ? (
+          <ThemedText variant="small" themeColor="muted" style={styles.exportNotice}>
+            {calendarNotice}
+          </ThemedText>
+        ) : null}
+      </Card>
+
       {slice.error ? (
         <Notice tone="error">
           <ThemedText variant="small" themeColor="danger">
@@ -464,7 +536,10 @@ export default function ContestsScreen() {
                 difficulty: 'medium',
                 note: 'Contest post-mortem',
                 dueInDays: 1,
-              }).then(() => setPostMortemAdded(latestPastContest.id));
+              }).then(() => {
+                setPostMortemAdded(latestPastContest.id);
+                void useReviewStore.getState().load(db, userId);
+              });
             }}
             style={[styles.postMortemBtn, { backgroundColor: theme.primaryBg }]}
           >
@@ -482,6 +557,88 @@ export default function ContestsScreen() {
         this device.
       </ThemedText>
     </ScreenContainer>
+  );
+}
+
+function ContestRatingCard({ history }: { history: LeetCodeContestHistoryEntry[] }) {
+  const theme = useTheme();
+  const entries = history ?? [];
+  if (entries.length === 0) return null;
+
+  const latest = entries[entries.length - 1];
+  const previous = entries.length > 1 ? entries[entries.length - 2] : null;
+  const delta = previous ? latest.rating - previous.rating : null;
+
+  const width = 300;
+  const height = 84;
+  const pad = 8;
+  const ratings = entries.map((entry) => entry.rating);
+  const min = Math.min(...ratings);
+  const max = Math.max(...ratings);
+  const span = Math.max(1, max - min);
+  const points = entries
+    .map((entry, index) => {
+      const x =
+        entries.length === 1 ? width / 2 : pad + (index / (entries.length - 1)) * (width - pad * 2);
+      const y = height - pad - ((entry.rating - min) / span) * (height - pad * 2);
+      return `${x.toFixed(1)},${y.toFixed(1)}`;
+    })
+    .join(' ');
+  const lastPoint = points.split(' ')[points.split(' ').length - 1]?.split(',').map(Number) ?? [];
+
+  return (
+    <Card style={styles.ratingCard}>
+      <View style={styles.ratingHeader}>
+        <View style={styles.settingText}>
+          <ThemedText variant="smallBold">Contest rating</ThemedText>
+          <ThemedText variant="eyebrow" themeColor="muted">
+            {entries.length} attended contest{entries.length === 1 ? '' : 's'} · {latest.title}
+          </ThemedText>
+        </View>
+        <View style={styles.ratingValueCol}>
+          <ThemedText variant="heading">{latest.rating}</ThemedText>
+          {delta !== null ? (
+            <ThemedText
+              variant="eyebrow"
+              style={{ color: delta > 0 ? theme.success : delta < 0 ? theme.danger : theme.muted }}
+            >
+              {delta >= 0 ? '+' : ''}
+              {delta} last
+            </ThemedText>
+          ) : null}
+        </View>
+      </View>
+      <Svg
+        width="100%"
+        height={height}
+        viewBox={`0 0 ${width} ${height}`}
+        preserveAspectRatio="none"
+      >
+        {entries.length > 1 ? (
+          <Polyline
+            points={points}
+            fill="none"
+            stroke={theme.accentBlue}
+            strokeWidth={2}
+            strokeLinejoin="round"
+            strokeLinecap="round"
+          />
+        ) : null}
+        {lastPoint.length === 2 ? (
+          <Circle cx={lastPoint[0]} cy={lastPoint[1]} r={3.5} fill={theme.accentBlue} />
+        ) : null}
+      </Svg>
+      <View style={styles.ratingRecentRow}>
+        {entries.slice(-3).map((entry) => (
+          <View key={entry.contestSlug} style={styles.ratingRecentItem}>
+            <ThemedText variant="eyebrow" themeColor="muted" numberOfLines={1}>
+              {entry.title}
+            </ThemedText>
+            <ThemedText variant="smallBold">{entry.rating}</ThemedText>
+          </View>
+        ))}
+      </View>
+    </Card>
   );
 }
 
@@ -980,6 +1137,37 @@ const styles = StyleSheet.create({
     borderWidth: 1.5,
     alignItems: 'center',
     justifyContent: 'center',
+  },
+  ratingCard: {
+    gap: 10,
+  },
+  ratingHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: Spacing.three,
+  },
+  ratingValueCol: {
+    alignItems: 'flex-end',
+  },
+  ratingRecentRow: {
+    flexDirection: 'row',
+    gap: 8,
+  },
+  ratingRecentItem: {
+    flex: 1,
+    gap: 2,
+  },
+  exportRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 12,
+    paddingHorizontal: 16,
+    paddingVertical: 14,
+  },
+  exportNotice: {
+    paddingHorizontal: 16,
+    paddingBottom: 12,
   },
   postMortemCard: {
     gap: 10,

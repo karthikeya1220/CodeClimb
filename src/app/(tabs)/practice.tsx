@@ -1,4 +1,3 @@
-import { useQuery } from '@tanstack/react-query';
 import { router } from 'expo-router';
 import { useSQLiteContext } from 'expo-sqlite';
 import {
@@ -6,6 +5,7 @@ import {
   Check,
   ExternalLink,
   Filter,
+  NotebookPen,
   Plus,
   Search,
   Sparkles,
@@ -24,7 +24,6 @@ import {
   View,
 } from 'react-native';
 
-import { toLocalDateKey } from '@/analytics/engine';
 import { CircleButton } from '@/components/circle-button';
 import { DifficultyPill } from '@/components/difficulty-pill';
 import { ListRow } from '@/components/list-row';
@@ -39,34 +38,38 @@ import { SwipeRow } from '@/components/swipe-row';
 import { ThemedText } from '@/components/themed-text';
 import { Fonts, Radius, Spacing, withAlpha } from '@/constants/theme';
 import { evaluateRoadmapProgress } from '@/data/roadmap';
+import { CURATED_SHEETS, getCuratedSheet, type CuratedSheetId } from '@/data/sheets';
 import {
   addUpsolveItem,
-  clearDismissedRecs,
   deleteUpsolveItem,
-  dismissRec,
-  loadDismissedRecs,
-  loadUpsolveItems,
   reviewUpsolveItem,
   snoozeUpsolveItem,
   toggleUpsolveDone,
   type UpsolveItem,
 } from '@/db/upsolve';
-import { PROBLEMS_FIXTURE, TOPICS_FIXTURE } from '@/fixtures/problems';
+import { useDailyRecommendations } from '@/hooks/use-daily-recommendations';
 import { useTheme } from '@/hooks/use-theme';
+import { useTodayKey } from '@/hooks/use-today-key';
 import type { LeetCodeSnapshot } from '@/platforms/leetcode/types';
-import { buildLeetCodeProblemUrl } from '@/platforms/summary';
 import {
-  buildDailyRecommendations,
-  type PracticeRecommendation,
-  type RecommendationCategory,
+  dueCountForNextReminder,
+  syncDueReviewReminder,
+} from '@/platforms/reviews/review-reminders';
+import { buildLeetCodeProblemUrl } from '@/platforms/summary';
+import type {
+  DailyPracticeResult,
+  PracticeRecommendation,
+  RecommendationCategory,
 } from '@/recommendations/engine';
 import { useAuthStore } from '@/store/auth';
-import { useContestsStore } from '@/store/contests';
+import { useCatalogStore } from '@/store/catalog';
 import { useDataStore } from '@/store/data';
 import { useLeetCodeStore } from '@/store/leetcode';
+import { useReviewStore } from '@/store/review';
 import { useSettingsStore } from '@/store/settings';
 import type { Difficulty, Problem } from '@/types';
 import { hapticImpact, hapticSuccess, hapticTick } from '@/utils/haptics';
+import { buildReviewForecast } from '@/utils/review-forecast';
 import { previewIntervalLabel, type Sm2Quality } from '@/utils/sm2';
 
 type PracticeTab = 'today' | 'queue' | 'library';
@@ -112,45 +115,32 @@ export default function PracticeScreen() {
   const accounts = useDataStore((state) => state.accounts);
   const lcAccount = accounts.find((a) => a.platform === 'leetcode') ?? null;
 
-  const dailyGoal = useSettingsStore((state) => state.settings.dailyGoal);
   const lcSnapshot = useLeetCodeStore((state) => state.snapshot);
   const syncLeetCode = useLeetCodeStore((state) => state.sync);
-  const lcContestSlice = useContestsStore((state) => state.platforms.leetcode);
+
+  const catalogProblems = useCatalogStore((state) => state.problems);
+  const catalogStatus = useCatalogStore((state) => state.status);
+  const catalogError = useCatalogStore((state) => state.error);
+  const catalogSyncing = useCatalogStore((state) => state.syncing);
+  const catalogSolvedSlugs = useCatalogStore((state) => state.solvedSlugs);
+  const hydrateCatalog = useCatalogStore((state) => state.hydrate);
+  const refreshCatalogIfStale = useCatalogStore((state) => state.refreshIfStale);
+  const syncCatalog = useCatalogStore((state) => state.sync);
 
   const [mode, setMode] = useState<PracticeTab>('today');
   const [refreshing, setRefreshing] = useState(false);
-  const [dismissedIds, setDismissedIds] = useState<string[]>([]);
   const [evaluatedAtMs, setEvaluatedAtMs] = useState(() => Date.now());
 
   useEffect(() => {
     if (!authUser) return;
-    let cancelled = false;
-    void loadDismissedRecs(db, authUser.id)
-      .then((ids) => {
-        if (!cancelled) setDismissedIds(ids);
-      })
-      .catch(() => undefined);
-    return () => {
-      cancelled = true;
-    };
-  }, [db, authUser]);
+    void hydrateCatalog(db, authUser.id).then(() => refreshCatalogIfStale(db, authUser.id));
+  }, [db, authUser, hydrateCatalog, refreshCatalogIfStale]);
 
-  const upcomingContests = useMemo(
-    () => lcContestSlice.snapshot?.contests ?? [],
-    [lcContestSlice.snapshot],
-  );
-
-  const daily = useMemo(
-    () =>
-      buildDailyRecommendations({
-        leetcode: lcSnapshot,
-        upcomingContests,
-        dailyGoal,
-        dismissedIds,
-        nowMs: evaluatedAtMs,
-      }),
-    [lcSnapshot, upcomingContests, dailyGoal, dismissedIds, evaluatedAtMs],
-  );
+  const {
+    daily,
+    dismiss: dismissRecommendation,
+    restore: restoreRecommendations,
+  } = useDailyRecommendations(evaluatedAtMs);
 
   const solvedToday = daily.solvedTodayCount;
   const goalMet = solvedToday !== null && solvedToday >= daily.dailyGoal;
@@ -161,27 +151,24 @@ export default function PracticeScreen() {
       if (authUser && lcAccount) {
         await syncLeetCode(db, authUser.id, lcAccount.username);
       }
+      if (authUser) {
+        await refreshCatalogIfStale(db, authUser.id);
+      }
       setEvaluatedAtMs(Date.now());
     } finally {
       setRefreshing(false);
     }
-  }, [authUser, db, lcAccount, syncLeetCode]);
+  }, [authUser, db, lcAccount, syncLeetCode, refreshCatalogIfStale]);
 
   const handleRestoreRecommendations = async () => {
     hapticTick();
-    if (authUser) {
-      await clearDismissedRecs(db, authUser.id);
-    }
-    setDismissedIds([]);
+    await restoreRecommendations();
     setEvaluatedAtMs(Date.now());
   };
 
   const handleDismissRecommendation = (id: string) => {
     hapticTick();
-    setDismissedIds((prev) => [...prev, id]);
-    if (authUser) {
-      void dismissRec(db, authUser.id, id);
-    }
+    dismissRecommendation(id);
   };
 
   return (
@@ -236,7 +223,17 @@ export default function PracticeScreen() {
       ) : mode === 'queue' ? (
         <QueueMode userId={authUser?.id ?? null} />
       ) : (
-        <LibraryMode lcSnapshot={lcSnapshot} />
+        <LibraryMode
+          lcSnapshot={lcSnapshot}
+          problems={catalogProblems}
+          status={catalogStatus}
+          error={catalogError}
+          syncing={catalogSyncing}
+          solvedSlugs={catalogSolvedSlugs}
+          onRetry={() => {
+            if (authUser) void syncCatalog(db, authUser.id);
+          }}
+        />
       )}
     </ScreenContainer>
   );
@@ -253,7 +250,7 @@ function TodayMode({
   onRestore,
   onOpenLibrary,
 }: {
-  daily: ReturnType<typeof buildDailyRecommendations>;
+  daily: DailyPracticeResult;
   lcSnapshot: LeetCodeSnapshot | null;
   onDismiss: (id: string) => void;
   onRestore: () => void;
@@ -309,8 +306,11 @@ function TodayMode({
                 <ListRow
                   key={sub.id}
                   divider={idx > 0}
-                  onPress={url ? () => void Linking.openURL(url) : undefined}
-                  accessibilityRole={url ? 'link' : 'text'}
+                  onPress={() => {
+                    hapticTick();
+                    router.push({ pathname: '/problem', params: { title: sub.title } });
+                  }}
+                  accessibilityRole="button"
                   title={
                     <ThemedText variant="heading" numberOfLines={1}>
                       {sub.title}
@@ -447,15 +447,31 @@ function SecondaryRecommendationRow({
         </ThemedText>
       }
       trailing={
-        <Pressable
-          onPress={onDismiss}
-          hitSlop={10}
-          accessibilityRole="button"
-          accessibilityLabel={`Dismiss ${recommendation.title}`}
-          style={({ pressed }) => [styles.dismissBtn, pressed && styles.pressed]}
-        >
-          <X size={15} color={theme.muted} strokeWidth={1.75} />
-        </Pressable>
+        <View style={styles.rowTrailing}>
+          <Pressable
+            onPress={() =>
+              router.push({
+                pathname: '/problem',
+                params: { title: recommendation.title },
+              })
+            }
+            hitSlop={10}
+            accessibilityRole="button"
+            accessibilityLabel={`Open workspace for ${recommendation.title}`}
+            style={({ pressed }) => [styles.dismissBtn, pressed && styles.pressed]}
+          >
+            <NotebookPen size={15} color={theme.muted} strokeWidth={1.75} />
+          </Pressable>
+          <Pressable
+            onPress={onDismiss}
+            hitSlop={10}
+            accessibilityRole="button"
+            accessibilityLabel={`Dismiss ${recommendation.title}`}
+            style={({ pressed }) => [styles.dismissBtn, pressed && styles.pressed]}
+          >
+            <X size={15} color={theme.muted} strokeWidth={1.75} />
+          </Pressable>
+        </View>
       }
     />
   );
@@ -468,28 +484,35 @@ function SecondaryRecommendationRow({
 function QueueMode({ userId }: { userId: string | null }) {
   const db = useSQLiteContext();
   const theme = useTheme();
+  const smartReminderEnabled = useSettingsStore((state) => state.settings.smartReminderEnabled);
 
-  const [items, setItems] = useState<UpsolveItem[]>([]);
+  const items = useReviewStore((state) => state.items);
+  const setItems = useReviewStore((state) => state.setItems);
+  const loadReviews = useReviewStore((state) => state.load);
+
   const [adding, setAdding] = useState(false);
   const [expandedId, setExpandedId] = useState<number | null>(null);
+  const [reviewAll, setReviewAll] = useState(false);
+  const [deck, setDeck] = useState<string | null>(null);
   const [title, setTitle] = useState('');
   const [note, setNote] = useState('');
+  const [topic, setTopic] = useState('');
   const [diff, setDiff] = useState<Difficulty>('medium');
   const [dueDays, setDueDays] = useState<number>(0);
-  const [todayKey] = useState(() => toLocalDateKey(Date.now()));
+  const todayKey = useTodayKey();
 
   useEffect(() => {
     if (!userId) return;
-    let cancelled = false;
-    void loadUpsolveItems(db, userId)
-      .then((rows) => {
-        if (!cancelled) setItems(rows);
-      })
-      .catch(() => undefined);
-    return () => {
-      cancelled = true;
-    };
-  }, [db, userId]);
+    void loadReviews(db, userId);
+  }, [db, userId, loadReviews]);
+
+  // Keep the "reviews due today" local reminder in sync with the queue.
+  // Re-runs daily (todayKey) so the DAILY trigger's static count refreshes.
+  useEffect(() => {
+    if (!userId) return;
+    const due = dueCountForNextReminder(items);
+    void syncDueReviewReminder({ dueCount: due, enabled: smartReminderEnabled });
+  }, [items, todayKey, smartReminderEnabled, userId]);
 
   const handleAdd = async () => {
     if (!userId || !title.trim()) return;
@@ -497,12 +520,14 @@ function QueueMode({ userId }: { userId: string | null }) {
       title,
       difficulty: diff,
       note,
+      topic,
       dueInDays: dueDays,
     });
     hapticSuccess();
     setItems((prev) => [created, ...prev]);
     setTitle('');
     setNote('');
+    setTopic('');
     setAdding(false);
   };
 
@@ -526,10 +551,9 @@ function QueueMode({ userId }: { userId: string | null }) {
   const handleSnooze = async (item: UpsolveItem) => {
     if (!userId) return;
     hapticImpact();
-    const nextDue = await snoozeUpsolveItem(db, userId, item, 1);
-    setItems((prev) =>
-      prev.map((row) => (row.id === item.id ? { ...row, dueDate: nextDue, done: false } : row)),
-    );
+    // Snoozing counts as an SM-2 lapse: ease drops and repetitions reset.
+    const updated = await snoozeUpsolveItem(db, userId, item, 1);
+    setItems((prev) => prev.map((row) => (row.id === item.id ? updated : row)));
   };
 
   const handleDelete = async (id: number) => {
@@ -538,20 +562,67 @@ function QueueMode({ userId }: { userId: string | null }) {
     await deleteUpsolveItem(db, userId, id);
   };
 
-  const dueCount = items.filter((i) => !i.done && i.dueDate <= todayKey).length;
-  const doneCount = items.filter((i) => i.done).length;
+  const topics = useMemo(() => {
+    const set = new Set<string>();
+    for (const item of items) {
+      if (item.topic) set.add(item.topic);
+    }
+    return [...set].sort((a, b) => a.localeCompare(b));
+  }, [items]);
+  const activeDeck = deck && topics.includes(deck) ? deck : null;
+  const visibleItems = useMemo(
+    () => (activeDeck ? items.filter((item) => item.topic === activeDeck) : items),
+    [items, activeDeck],
+  );
+  const dayAnchorMs = useMemo(() => new Date(`${todayKey}T12:00:00`).getTime(), [todayKey]);
+  const forecast = useMemo(
+    () => buildReviewForecast(visibleItems, dayAnchorMs),
+    [visibleItems, dayAnchorMs],
+  );
+  const peakDayCount = Math.max(1, ...forecast.days.map((day) => day.count));
+  const dueCount = visibleItems.filter((i) => !i.done && i.dueDate <= todayKey).length;
+  // Deck-scoped so it matches the deck-scoped dueCount shown above it.
+  const doneCount = visibleItems.filter((i) => i.done).length;
 
   return (
     <View style={styles.modeStack}>
       <View style={styles.queueHeader}>
         <View style={styles.flex1}>
           <ThemedText variant="section">
-            {dueCount > 0 ? `${dueCount} due today` : 'Queue clear'}
+            {activeDeck
+              ? `${activeDeck} · ${dueCount} due`
+              : dueCount > 0
+                ? `${dueCount} due today`
+                : 'Queue clear'}
           </ThemedText>
           <ThemedText variant="small" themeColor="muted">
             Tap a due problem to rate recall · swipe left to snooze
           </ThemedText>
         </View>
+        {dueCount > 1 ? (
+          <Pressable
+            onPress={() => {
+              hapticTick();
+              setReviewAll((prev) => !prev);
+            }}
+            accessibilityRole="button"
+            accessibilityState={{ selected: reviewAll }}
+            accessibilityLabel={
+              reviewAll ? 'Hide rating buttons' : 'Show rating buttons for all due reviews'
+            }
+            style={[
+              styles.smallChip,
+              { backgroundColor: reviewAll ? theme.primaryBg : theme.track },
+            ]}
+          >
+            <ThemedText
+              variant="label"
+              style={{ color: reviewAll ? theme.primaryText : theme.muted }}
+            >
+              {reviewAll ? 'Hide' : 'Review all'}
+            </ThemedText>
+          </Pressable>
+        ) : null}
         <CircleButton
           size={36}
           onPress={() => {
@@ -567,6 +638,100 @@ function QueueMode({ userId }: { userId: string | null }) {
           )}
         </CircleButton>
       </View>
+
+      {/* Per-topic decks */}
+      {topics.length > 0 ? (
+        <ScrollView
+          horizontal
+          showsHorizontalScrollIndicator={false}
+          overScrollMode="never"
+          style={styles.topicScroll}
+          contentContainerStyle={styles.topicRow}
+        >
+          <TopicChip
+            label="All decks"
+            selected={activeDeck === null}
+            onPress={() => {
+              hapticTick();
+              setDeck(null);
+            }}
+          />
+          {topics.map((name) => (
+            <TopicChip
+              key={name}
+              label={name}
+              selected={activeDeck === name}
+              onPress={() => {
+                hapticTick();
+                setDeck(name);
+              }}
+            />
+          ))}
+        </ScrollView>
+      ) : null}
+
+      {/* Retention forecast: due load + ease distribution */}
+      {visibleItems.length > 0 ? (
+        <Card style={styles.forecastCard}>
+          <View style={styles.forecastMetrics}>
+            <View style={styles.forecastCell}>
+              <ThemedText variant="subtitle">{forecast.dueNowCount}</ThemedText>
+              <ThemedText variant="eyebrow" themeColor="muted">
+                Due now
+              </ThemedText>
+            </View>
+            <View style={styles.forecastCell}>
+              <ThemedText variant="subtitle">{forecast.dueThisWeekCount}</ThemedText>
+              <ThemedText variant="eyebrow" themeColor="muted">
+                This week
+              </ThemedText>
+            </View>
+            <View style={styles.forecastCell}>
+              <ThemedText variant="subtitle">
+                {forecast.averageEase !== null ? forecast.averageEase.toFixed(2) : '—'}
+              </ThemedText>
+              <ThemedText variant="eyebrow" themeColor="muted">
+                Avg ease
+              </ThemedText>
+            </View>
+          </View>
+          <View
+            style={styles.forecastBars}
+            accessible
+            accessibilityLabel={`Reviews due over the next 7 days: ${forecast.days.map((day) => day.count).join(', ')}`}
+          >
+            {forecast.days.map((day) => {
+              const label = new Date(`${day.dateKey}T12:00:00`).toLocaleDateString(undefined, {
+                weekday: 'narrow',
+              });
+              const height = day.count > 0 ? Math.max(4, (day.count / peakDayCount) * 24) : 2;
+              return (
+                <View key={day.dateKey} style={styles.forecastDay}>
+                  <View style={styles.forecastBarTrack}>
+                    <View
+                      style={[
+                        styles.forecastBar,
+                        {
+                          height,
+                          backgroundColor:
+                            day.dateKey === todayKey ? theme.accentBlue : theme.muted,
+                        },
+                      ]}
+                    />
+                  </View>
+                  <ThemedText variant="eyebrow" themeColor="muted" style={styles.forecastDayLabel}>
+                    {label}
+                  </ThemedText>
+                </View>
+              );
+            })}
+          </View>
+          <ThemedText variant="small" themeColor="muted">
+            Ease: {forecast.ease.low} hard · {forecast.ease.steady} steady · {forecast.ease.high}{' '}
+            easy
+          </ThemedText>
+        </Card>
+      ) : null}
 
       {adding ? (
         <Card style={styles.addCard}>
@@ -589,6 +754,21 @@ function QueueMode({ userId }: { userId: string | null }) {
             onChangeText={setNote}
             placeholder="Key takeaway or mistake to remember"
             placeholderTextColor={theme.textMuted}
+            style={[
+              styles.formInput,
+              {
+                backgroundColor: theme.backgroundSecondary,
+                borderColor: theme.borderStrong,
+                color: theme.text,
+              },
+            ]}
+          />
+          <TextInput
+            value={topic}
+            onChangeText={setTopic}
+            placeholder="Pattern or topic for a deck (optional, e.g. Graphs)"
+            placeholderTextColor={theme.textMuted}
+            accessibilityLabel="Pattern or topic for a deck"
             style={[
               styles.formInput,
               {
@@ -668,7 +848,7 @@ function QueueMode({ userId }: { userId: string | null }) {
         </Card>
       ) : (
         <Card padded={false}>
-          {items.map((item, idx) => {
+          {visibleItems.map((item, idx) => {
             const isDue = !item.done && item.dueDate <= todayKey;
             const isExpanded = expandedId === item.id;
             const sm2State = {
@@ -729,13 +909,26 @@ function QueueMode({ userId }: { userId: string | null }) {
                           <View style={styles.inlineMeta}>
                             <DifficultyPill difficulty={item.difficulty} size="sm" />
                             <ThemedText variant="small" themeColor="muted" numberOfLines={1}>
-                              {isDue ? 'Due now' : item.dueDate} · R{item.reviewRound}
+                              {isDue ? 'Due now' : item.dueDate}
+                              {item.repetitions > 0 ? ` · R${item.repetitions}` : ''}
+                              {item.topic ? ` · ${item.topic}` : ''}
                               {item.note ? ` · ${item.note}` : ''}
                             </ThemedText>
                           </View>
                         </View>
                       </Pressable>
 
+                      <Pressable
+                        onPress={() =>
+                          router.push({ pathname: '/problem', params: { title: item.title } })
+                        }
+                        hitSlop={10}
+                        accessibilityRole="button"
+                        accessibilityLabel={`Open notes for ${item.title}`}
+                        style={({ pressed }) => [styles.deleteBtn, pressed && styles.pressed]}
+                      >
+                        <NotebookPen size={14} color={theme.muted} strokeWidth={1.75} />
+                      </Pressable>
                       <Pressable
                         onPress={() => void handleDelete(item.id)}
                         hitSlop={10}
@@ -748,7 +941,7 @@ function QueueMode({ userId }: { userId: string | null }) {
                     </View>
 
                     {/* Calm progressive disclosure: SM-2 buttons appear only when tapped */}
-                    {isDue && isExpanded ? (
+                    {isDue && (isExpanded || reviewAll) ? (
                       <View style={styles.sm2Row}>
                         {(
                           [
@@ -787,7 +980,7 @@ function QueueMode({ userId }: { userId: string | null }) {
         </Card>
       )}
 
-      {items.length > 0 ? (
+      {visibleItems.length > 0 ? (
         <ThemedText variant="small" themeColor="textMuted" style={styles.footnote}>
           {doneCount} completed · stored privately on this device
         </ThemedText>
@@ -800,39 +993,75 @@ function QueueMode({ userId }: { userId: string | null }) {
 /* Mode 3: Library — Horizontal Roadmap + Smooth Searchable Catalog   */
 /* ------------------------------------------------------------------ */
 
-function LibraryMode({ lcSnapshot }: { lcSnapshot: LeetCodeSnapshot | null }) {
+function LibraryMode({
+  lcSnapshot,
+  problems,
+  status,
+  error,
+  syncing,
+  solvedSlugs,
+  onRetry,
+}: {
+  lcSnapshot: LeetCodeSnapshot | null;
+  problems: Problem[];
+  status: 'idle' | 'loading' | 'ready' | 'error';
+  error: string | null;
+  syncing: boolean;
+  solvedSlugs: string[];
+  onRetry: () => void;
+}) {
   const theme = useTheme();
+  const [sheetId, setSheetId] = useState<CuratedSheetId | null>(null);
   const [difficulty, setDifficulty] = useState<Difficulty | 'all'>('all');
   const [topic, setTopic] = useState<string | null>(null);
   const [searchQuery, setSearchQuery] = useState('');
 
-  const roadmap = useMemo(() => {
-    const slugs = (lcSnapshot?.recentAccepted ?? []).map((s) => s.titleSlug);
-    const titles = (lcSnapshot?.recentAccepted ?? []).map((s) => s.title);
-    return evaluateRoadmapProgress(slugs, titles);
-  }, [lcSnapshot]);
+  const solvedSet = useMemo(
+    () => new Set([...solvedSlugs, ...(lcSnapshot?.recentAccepted ?? []).map((s) => s.titleSlug)]),
+    [solvedSlugs, lcSnapshot],
+  );
+  const sheet = useMemo(() => getCuratedSheet(sheetId), [sheetId]);
+  const sheetSlugSet = useMemo(() => new Set(sheet?.slugs ?? []), [sheet]);
+  const sheetSolvedCount = useMemo(
+    () => (sheet ? sheet.slugs.filter((slug) => solvedSet.has(slug)).length : 0),
+    [sheet, solvedSet],
+  );
 
-  const query = useQuery({
-    queryKey: ['problems'],
-    queryFn: async (): Promise<Problem[]> => PROBLEMS_FIXTURE,
-  });
+  const roadmap = useMemo(() => {
+    const titles = (lcSnapshot?.recentAccepted ?? []).map((s) => s.title);
+    return evaluateRoadmapProgress([...solvedSet], titles);
+  }, [solvedSet, lcSnapshot]);
+
+  const topics = useMemo(() => {
+    const counts = new Map<string, number>();
+    for (const problem of problems) {
+      for (const name of problem.topics) {
+        counts.set(name, (counts.get(name) ?? 0) + 1);
+      }
+    }
+    return [...counts.entries()]
+      .sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]))
+      .slice(0, 16)
+      .map(([name]) => name);
+  }, [problems]);
 
   const normalizedSearch = searchQuery.trim().toLowerCase();
-  const problems = query.data;
   const filtered = useMemo(
     () =>
-      (problems ?? []).filter(
+      problems.filter(
         (problem) =>
+          (sheetId === null || sheetSlugSet.has(problem.id)) &&
           (difficulty === 'all' || problem.difficulty === difficulty) &&
           (topic === null || problem.topics.includes(topic)) &&
           (!normalizedSearch ||
             problem.title.toLowerCase().includes(normalizedSearch) ||
             problem.topics.some((t) => t.toLowerCase().includes(normalizedSearch))),
       ),
-    [problems, difficulty, topic, normalizedSearch],
+    [problems, sheetId, sheetSlugSet, difficulty, topic, normalizedSearch],
   );
 
   const clearFilters = () => {
+    setSheetId(null);
     setDifficulty('all');
     setTopic(null);
     setSearchQuery('');
@@ -856,15 +1085,11 @@ function LibraryMode({ lcSnapshot }: { lcSnapshot: LeetCodeSnapshot | null }) {
               onPress={() => {
                 if (entry.nextProblem) {
                   hapticImpact();
-                  router.push({
-                    pathname: '/focus',
-                    params: {
-                      title: entry.nextProblem.title,
-                      difficulty: entry.nextProblem.difficulty,
-                    },
-                  });
+                  void Linking.openURL(entry.nextProblem.url);
                 }
               }}
+              accessibilityRole="button"
+              accessibilityLabel={`${entry.pattern.title} roadmap, ${entry.solvedCount} of ${entry.totalCount} solved${entry.nextProblem ? `, next: ${entry.nextProblem.title}` : ''}`}
               style={[styles.roadmapCard, { backgroundColor: theme.backgroundElement }]}
             >
               <View style={styles.roadmapTop}>
@@ -891,7 +1116,42 @@ function LibraryMode({ lcSnapshot }: { lcSnapshot: LeetCodeSnapshot | null }) {
 
       {/* Scoped Search + Smooth Catalog */}
       <View style={styles.section}>
-        <SectionHeader title="Catalog" subtitle={`Curated local set · ${filtered.length} shown`} />
+        <SectionHeader
+          title="Catalog"
+          subtitle={
+            sheet
+              ? `${sheet.name} · ${sheetSolvedCount}/${sheet.slugs.length} solved · ${filtered.length} shown`
+              : `LeetCode set · ${filtered.length} of ${problems.length} shown · ${solvedSet.size} solved from your synced history`
+          }
+        />
+
+        <ScrollView
+          horizontal
+          showsHorizontalScrollIndicator={false}
+          overScrollMode="never"
+          style={styles.topicScroll}
+          contentContainerStyle={styles.topicRow}
+        >
+          <TopicChip
+            label="All sets"
+            selected={sheetId === null}
+            onPress={() => {
+              hapticTick();
+              setSheetId(null);
+            }}
+          />
+          {CURATED_SHEETS.map((option) => (
+            <TopicChip
+              key={option.id}
+              label={option.name}
+              selected={sheetId === option.id}
+              onPress={() => {
+                hapticTick();
+                setSheetId(option.id);
+              }}
+            />
+          ))}
+        </ScrollView>
 
         <View style={[styles.searchBar, { backgroundColor: theme.backgroundElement }]}>
           <Search size={16} color={theme.muted} strokeWidth={1.75} />
@@ -936,7 +1196,7 @@ function LibraryMode({ lcSnapshot }: { lcSnapshot: LeetCodeSnapshot | null }) {
               setTopic(null);
             }}
           />
-          {TOPICS_FIXTURE.map((option) => (
+          {topics.map((option) => (
             <TopicChip
               key={option}
               label={option}
@@ -949,13 +1209,13 @@ function LibraryMode({ lcSnapshot }: { lcSnapshot: LeetCodeSnapshot | null }) {
           ))}
         </ScrollView>
 
-        {query.isPending ? (
-          <LoadingState label="Loading catalog…" />
-        ) : query.isError ? (
+        {status === 'error' && problems.length === 0 ? (
           <ErrorState
-            message="The problem list could not be loaded."
-            onRetry={() => query.refetch()}
+            message={error ?? 'The problem catalog could not be loaded.'}
+            onRetry={onRetry}
           />
+        ) : problems.length === 0 ? (
+          <LoadingState label={syncing ? 'Loading LeetCode catalog…' : 'Loading catalog…'} />
         ) : filtered.length === 0 ? (
           <EmptyState
             icon={Filter}
@@ -967,7 +1227,12 @@ function LibraryMode({ lcSnapshot }: { lcSnapshot: LeetCodeSnapshot | null }) {
         ) : (
           <Card padded={false}>
             {filtered.map((problem, index) => (
-              <ProblemRow key={problem.id} problem={problem} divider={index > 0} />
+              <ProblemRow
+                key={problem.id}
+                problem={problem}
+                divider={index > 0}
+                solved={solvedSet.has(problem.id)}
+              />
             ))}
           </Card>
         )}
@@ -979,20 +1244,43 @@ function LibraryMode({ lcSnapshot }: { lcSnapshot: LeetCodeSnapshot | null }) {
 const ProblemRow = memo(function ProblemRow({
   problem,
   divider,
+  solved,
 }: {
   problem: Problem;
   divider: boolean;
+  solved: boolean;
 }) {
+  const theme = useTheme();
+  const url = buildLeetCodeProblemUrl(problem.id);
+
   return (
     <ListRow
       divider={divider}
       onPress={() => {
         hapticTick();
+        // Primary action is the in-app workspace (notes + attempt history);
+        // the external link stays available as a trailing affordance.
         router.push({
-          pathname: '/focus',
-          params: { title: problem.title, difficulty: problem.difficulty },
+          pathname: '/problem',
+          params: { title: problem.title },
         });
       }}
+      accessibilityRole="button"
+      trailing={
+        <View style={styles.rowTrailing}>
+          {solved ? <Check size={14} color={theme.success} strokeWidth={2.2} /> : null}
+          {url ? (
+            <Pressable
+              onPress={() => void Linking.openURL(url)}
+              hitSlop={10}
+              accessibilityRole="link"
+              accessibilityLabel={`Open ${problem.title} on LeetCode`}
+            >
+              <ExternalLink size={14} color={theme.muted} strokeWidth={1.75} />
+            </Pressable>
+          ) : null}
+        </View>
+      }
       title={
         <ThemedText variant="heading" numberOfLines={1}>
           {problem.title}
@@ -1006,6 +1294,11 @@ const ProblemRow = memo(function ProblemRow({
       meta={
         <>
           <DifficultyPill difficulty={problem.difficulty} size="sm" />
+          {problem.isPaidOnly ? (
+            <ThemedText variant="label" style={{ color: theme.muted }}>
+              Premium
+            </ThemedText>
+          ) : null}
           <ThemedText variant="small" themeColor="muted">
             {problem.acceptance}% · ~{problem.estimatedMinutes}m
           </ThemedText>
@@ -1068,6 +1361,11 @@ const styles = StyleSheet.create({
   footnote: {
     textAlign: 'center',
     paddingHorizontal: 8,
+  },
+  rowTrailing: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 14,
   },
   heroCard: {
     gap: 12,
@@ -1206,6 +1504,41 @@ const styles = StyleSheet.create({
     gap: 6,
     paddingHorizontal: 16,
     paddingBottom: 12,
+  },
+  forecastCard: {
+    gap: 12,
+  },
+  forecastMetrics: {
+    flexDirection: 'row',
+    alignItems: 'center',
+  },
+  forecastCell: {
+    flex: 1,
+    alignItems: 'center',
+    gap: 2,
+  },
+  forecastBars: {
+    flexDirection: 'row',
+    alignItems: 'flex-end',
+    justifyContent: 'space-between',
+    gap: 6,
+    height: 46,
+  },
+  forecastDay: {
+    flex: 1,
+    alignItems: 'center',
+    gap: 4,
+  },
+  forecastBarTrack: {
+    height: 26,
+    justifyContent: 'flex-end',
+  },
+  forecastBar: {
+    width: 8,
+    borderRadius: 4,
+  },
+  forecastDayLabel: {
+    fontSize: 9,
   },
   sm2Btn: {
     flex: 1,

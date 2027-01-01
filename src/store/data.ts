@@ -5,8 +5,14 @@ import { RemoteError } from '@/lib/errors';
 import type { Remote } from '@/lib/remote';
 import { getRemote } from '@/lib/remote-singleton';
 import { loadCachedAccounts, loadCachedGoals, loadCachedProfile, saveCache } from '@/offline/cache';
-import { countUnsyncedOps, enqueueOp, listOps } from '@/offline/queue';
-import { flushQueue } from '@/offline/sync';
+import {
+  countUnsyncedOps,
+  discardFailedOps,
+  enqueueOp,
+  listOps,
+  retryFailedOps,
+} from '@/offline/queue';
+import { flushQueue, latestUpdatedAt } from '@/offline/sync';
 import type { PlatformAccount, Profile, UserGoal } from '@/types';
 
 export type LoadStatus = 'idle' | 'loading' | 'ready' | 'error';
@@ -55,7 +61,16 @@ type DataState = {
   /** Retry queued edits (called on connectivity regain + pull-to-refresh). */
   flush: (db: AppDatabase, userId: string) => Promise<void>;
 
-  /** Clears in-memory state on sign-out (per-user SQLite cache/ops stay). */
+  /**
+   * Re-queues failed edits (conflicts, server rejections) and flushes again —
+   * the escape hatch that lets the "waiting to sync" badge actually clear.
+   */
+  retryFailed: (db: AppDatabase, userId: string) => Promise<void>;
+
+  /** Discards failed edits the user gives up on (pending edits are kept). */
+  discardFailed: (db: AppDatabase, userId: string) => Promise<void>;
+
+  /** Clears in-memory state on sign-out (the root shell also clears SQLite cache/ops). */
   reset: () => void;
 };
 
@@ -291,7 +306,12 @@ export function createDataStore(remote: Remote) {
         await saveCache(db, userId, 'goals', saved);
       } catch (cause) {
         if (cause instanceof RemoteError && cause.network) {
-          await enqueueOp(db, { userId, kind: 'goals.replace', payload: { goals } });
+          await enqueueOp(db, {
+            userId,
+            kind: 'goals.replace',
+            payload: { goals },
+            baseUpdatedAt: latestUpdatedAt(before),
+          });
           set({ unsyncedCount: await countUnsyncedOps(db, userId), fromCache: true });
         } else {
           set({
@@ -336,10 +356,20 @@ export function createDataStore(remote: Remote) {
       set({ unsyncedCount: await countUnsyncedOps(db, userId) });
     },
 
+    retryFailed: async (db, userId) => {
+      await retryFailedOps(db, userId);
+      await get().flush(db, userId);
+    },
+
+    discardFailed: async (db, userId) => {
+      await discardFailedOps(db, userId);
+      set({ error: null, unsyncedCount: await countUnsyncedOps(db, userId) });
+    },
+
     reset: () => {
-      // Memory-only: SQLite rows are keyed by user_id, so another account can
-      // never read them, and this user's cache/queue survive for offline
-      // re-login and later retry of pending edits.
+      // Memory-only. The root shell calls clearUserCache/clearUserOps for the
+      // signed-out user at the same time, so cached rows and queued edits do
+      // not linger on the device.
       set({
         profile: null,
         accounts: [],

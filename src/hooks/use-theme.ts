@@ -5,7 +5,7 @@ import { useSettingsStore } from '@/store/settings';
 
 /**
  * Resolves the active scheme from the persisted preference (falling back to the
- * OS setting) with light as the default before settings have hydrated.
+ * OS setting; the default preference is `system`).
  */
 export function useColorSchemePreference(): 'light' | 'dark' {
   const preference = useSettingsStore((state) => state.settings.themePreference);

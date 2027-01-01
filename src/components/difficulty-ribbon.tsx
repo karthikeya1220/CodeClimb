@@ -24,6 +24,8 @@ export function DifficultyRibbon({ easy, medium, hard, total }: DifficultyRibbon
     <View style={styles.wrap}>
       <View
         style={[styles.track, { backgroundColor: theme.backgroundSelected }]}
+        accessible
+        accessibilityRole="image"
         accessibilityLabel={`Difficulty split: ${easy} Easy, ${medium} Medium, ${hard} Hard`}
       >
         {easy > 0 ? (

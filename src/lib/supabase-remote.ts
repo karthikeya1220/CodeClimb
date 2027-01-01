@@ -99,6 +99,27 @@ function data<T>(result: { data: T | null; error: unknown }, fallback: string): 
  * `network` flag — the offline layer depends on that distinction.
  */
 export function createSupabaseRemote(): Remote {
+  /**
+   * Supabase requires a recent sign-in for sensitive account changes. We
+   * verify the current password against the signed-in email before changing
+   * the password/email or deleting the account.
+   */
+  const reauthenticate = async (currentPassword: string): Promise<void> => {
+    const sb = getSupabase();
+    const { data: userData, error: userError } = await sb.auth.getUser();
+    if (userError) {
+      throw mapError(userError, 'Could not verify your account.');
+    }
+    const email = userData.user?.email;
+    if (!email) {
+      throw new RemoteError('Could not verify your account.');
+    }
+    const { error } = await sb.auth.signInWithPassword({ email, password: currentPassword });
+    if (error) {
+      throw mapError(error, 'Could not verify your password.');
+    }
+  };
+
   return {
     async signUp(email, password) {
       const sb = getSupabase();
@@ -140,6 +161,40 @@ export function createSupabaseRemote(): Remote {
       const { error } = await sb.auth.resetPasswordForEmail(email);
       if (error) {
         throw mapError(error, 'Could not send the reset email.');
+      }
+    },
+
+    async changePassword(currentPassword, newPassword) {
+      await reauthenticate(currentPassword);
+      const sb = getSupabase();
+      const { error } = await sb.auth.updateUser({ password: newPassword });
+      if (error) {
+        throw mapError(error, 'Could not change your password.');
+      }
+    },
+
+    async changeEmail(currentPassword, newEmail) {
+      await reauthenticate(currentPassword);
+      const sb = getSupabase();
+      const { error } = await sb.auth.updateUser({ email: newEmail });
+      if (error) {
+        throw mapError(error, 'Could not change the email.');
+      }
+    },
+
+    async deleteUserAccount(currentPassword) {
+      await reauthenticate(currentPassword);
+      const sb = getSupabase();
+      // SECURITY DEFINER RPC: deletes only auth.uid()'s own row; FK cascades
+      // remove profiles, platform_accounts, and user_goals.
+      const { error } = await sb.rpc('delete_own_account');
+      if (error) {
+        throw mapError(error, 'Could not delete the account.');
+      }
+      try {
+        await sb.auth.signOut();
+      } catch {
+        // The auth row is already gone; local session cleanup is best effort.
       }
     },
 
@@ -252,27 +307,49 @@ export function createSupabaseRemote(): Remote {
 
     async replaceGoals(userId, goals) {
       const sb = getSupabase();
-      // Delete-then-insert keeps one row per (user, platform) thanks to the
-      // unique constraint; done in two calls because PostgREST has no upsert
-      // on a computed key for this shape.
-      const del = await sb.from('user_goals').delete().eq('user_id', userId);
-      if (del.error) {
-        throw mapError(del.error, 'Could not save goals.');
-      }
-      if (goals.length === 0) {
-        return [];
-      }
-      const result = await sb
-        .from('user_goals')
-        .insert(
+      // Upsert first (unique key: user_id + platform), THEN delete rows the
+      // user removed. Old delete-then-insert ordering could wipe every goal
+      // if the insert failed mid-flight; now a failed write leaves the
+      // previous goals intact.
+      if (goals.length > 0) {
+        const upsert = await sb.from('user_goals').upsert(
           goals.map((goal) => ({
             user_id: userId,
             platform: goal.platform,
             goal_type: goal.goalType,
             target_value: goal.targetValue,
           })),
-        )
-        .select()
+          { onConflict: 'user_id,platform' },
+        );
+        if (upsert.error) {
+          throw mapError(upsert.error, 'Could not save goals.');
+        }
+      }
+
+      const keep = new Set<string>(goals.map((goal) => String(goal.platform)));
+      const current = await sb
+        .from('user_goals')
+        .select('id, platform')
+        .eq('user_id', userId)
+        .returns<{ id: string; platform: string }[]>();
+      if (current.error) {
+        throw mapError(current.error, 'Could not save goals.');
+      }
+      const staleIds = (current.data ?? [])
+        .filter((row) => !keep.has(row.platform))
+        .map((row) => row.id);
+      if (staleIds.length > 0) {
+        const del = await sb.from('user_goals').delete().eq('user_id', userId).in('id', staleIds);
+        if (del.error) {
+          throw mapError(del.error, 'Could not save goals.');
+        }
+      }
+
+      const result = await sb
+        .from('user_goals')
+        .select('*')
+        .eq('user_id', userId)
+        .order('created_at', { ascending: true })
         .returns<GoalRow[]>();
       return data(result, 'Could not save goals.').map(toGoal);
     },

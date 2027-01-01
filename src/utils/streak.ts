@@ -36,11 +36,13 @@ export function evaluateStreakProtection(
   let streak = 0;
   let streakBroken = false;
 
-  // Walk backwards from today. If today isn't active yet, don't break streak before today.
+  // Walk backwards from today using calendar-day arithmetic (DST-safe, same
+  // as the analytics engine). If today isn't active yet, don't break streak before today.
+  const today = new Date(nowMs);
   for (let offset = 0; offset < windowDays; offset += 1) {
-    const dayMs = nowMs - offset * 86_400_000;
-    const key = toLocalDateKey(dayMs);
-    const weekday = new Date(dayMs).getDay();
+    const day = new Date(today.getFullYear(), today.getMonth(), today.getDate() - offset);
+    const key = toLocalDateKey(day.getTime());
+    const weekday = day.getDay();
     const isRest = restDay !== null && weekday === restDay;
 
     if (isRest) {

@@ -104,6 +104,78 @@ export const PATTERN_ROADMAP: RoadmapPattern[] = [
       problem('edit-distance', 'Edit Distance', 'medium'),
     ],
   },
+  {
+    id: 'heaps',
+    title: 'Heaps & Priority Queue',
+    summary: 'Top-k selection and streaming median with a binary heap',
+    problems: [
+      problem('kth-largest-element-in-an-array', 'Kth Largest Element in an Array', 'medium'),
+      problem('top-k-frequent-elements', 'Top K Frequent Elements', 'medium'),
+      problem('merge-k-sorted-lists', 'Merge k Sorted Lists', 'hard'),
+      problem('task-scheduler', 'Task Scheduler', 'medium'),
+      problem('find-median-from-data-stream', 'Find Median from Data Stream', 'hard'),
+    ],
+  },
+  {
+    id: 'tries',
+    title: 'Tries',
+    summary: 'Prefix trees for dictionaries and word search pruning',
+    problems: [
+      problem('implement-trie-prefix-tree', 'Implement Trie (Prefix Tree)', 'medium'),
+      problem(
+        'design-add-and-search-words-data-structure',
+        'Design Add and Search Words Data Structure',
+        'medium',
+      ),
+      problem('replace-words', 'Replace Words', 'medium'),
+      problem(
+        'maximum-xor-of-two-numbers-in-an-array',
+        'Maximum XOR of Two Numbers in an Array',
+        'medium',
+      ),
+      problem('word-search-ii', 'Word Search II', 'hard'),
+    ],
+  },
+  {
+    id: 'backtracking',
+    title: 'Backtracking',
+    summary: 'Choose, explore, un-choose on decision trees and grids',
+    problems: [
+      problem('subsets', 'Subsets', 'medium'),
+      problem('combination-sum', 'Combination Sum', 'medium'),
+      problem('permutations', 'Permutations', 'medium'),
+      problem('word-search', 'Word Search', 'medium'),
+      problem('palindrome-partitioning', 'Palindrome Partitioning', 'medium'),
+    ],
+  },
+  {
+    id: 'intervals',
+    title: 'Intervals',
+    summary: 'Sort by start or end, then sweep for overlaps',
+    problems: [
+      problem('merge-intervals', 'Merge Intervals', 'medium'),
+      problem('insert-interval', 'Insert Interval', 'medium'),
+      problem('non-overlapping-intervals', 'Non-overlapping Intervals', 'medium'),
+      problem(
+        'minimum-number-of-arrows-to-burst-balloons',
+        'Minimum Number of Arrows to Burst Balloons',
+        'medium',
+      ),
+      problem('meeting-rooms-ii', 'Meeting Rooms II', 'medium'),
+    ],
+  },
+  {
+    id: 'bit-math',
+    title: 'Bit Manipulation & Math',
+    summary: 'XOR tricks, bit counts, and arithmetic without overflow',
+    problems: [
+      problem('single-number', 'Single Number', 'easy'),
+      problem('number-of-1-bits', 'Number of 1 Bits', 'easy'),
+      problem('counting-bits', 'Counting Bits', 'easy'),
+      problem('reverse-bits', 'Reverse Bits', 'easy'),
+      problem('sum-of-two-integers', 'Sum of Two Integers', 'medium'),
+    ],
+  },
 ];
 
 export interface RoadmapProgress {

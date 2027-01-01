@@ -124,7 +124,7 @@ export function computeLeetCodeProgress(input: {
   const limitations: string[] = [];
   if (lc) {
     limitations.push(
-      'Activity and streaks are computed from the latest 10 accepted submissions returned by LeetCode’s public GraphQL endpoint.',
+      'Activity and streaks are computed from the latest 100 accepted submissions returned by LeetCode’s public GraphQL endpoint.',
     );
     limitations.push('Topic tags, failed attempts, and full rating history are not exposed.');
   }

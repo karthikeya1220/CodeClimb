@@ -103,8 +103,10 @@ export function createRemindersStore(deps: RemindersStoreDeps) {
           const isPast = !Number.isFinite(notifyMs) || notifyMs <= now;
           const missingFromOs = scheduledIds !== null && !scheduledIds.has(row.notificationId);
 
-          // If permission was revoked or notification disappeared from OS or expired, clean up DB row.
-          if (permission === 'denied' || isPast || missingFromOs) {
+          // Expired reminders (or OS-scheduled ones that vanished while
+          // permission is granted) are cleaned up. A denied permission does
+          // NOT delete rows — they stay so re-granting can restore them.
+          if (isPast || (permission === 'granted' && missingFromOs)) {
             await deleteReminder(db, row.contestKey);
             continue;
           }

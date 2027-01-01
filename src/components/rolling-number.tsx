@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { type StyleProp, type TextStyle } from 'react-native';
+import { useReducedMotion } from 'react-native-reanimated';
 
 import { ThemedText, type ThemedTextProps } from './themed-text';
 
@@ -28,13 +29,14 @@ export function RollingNumber({
 }: RollingNumberProps) {
   const [display, setDisplay] = useState(() => Math.round(value));
   const prevRef = useRef(Math.round(value));
+  const reduceMotion = useReducedMotion();
 
   useEffect(() => {
     const start = prevRef.current;
     const end = Math.round(value);
     prevRef.current = end;
 
-    if (start === end || durationMs <= 0) {
+    if (start === end || durationMs <= 0 || reduceMotion) {
       setDisplay(end);
       return;
     }
@@ -54,7 +56,7 @@ export function RollingNumber({
     raf = requestAnimationFrame(tick);
 
     return () => cancelAnimationFrame(raf);
-  }, [value, durationMs]);
+  }, [value, durationMs, reduceMotion]);
 
   return (
     <ThemedText

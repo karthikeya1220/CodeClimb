@@ -18,6 +18,18 @@ export interface LeetCodeContestStats {
   attendedContestsCount: number | null;
 }
 
+export interface LeetCodeContestHistoryEntry {
+  contestSlug: string;
+  title: string;
+  /** ISO-8601 contest start timestamp. */
+  startAtUtc: string;
+  rating: number;
+  ranking: number | null;
+  problemsSolved: number | null;
+  totalProblems: number | null;
+  finishTimeSeconds: number | null;
+}
+
 export interface LeetCodeRecentSubmission {
   id: string;
   title: string;
@@ -34,6 +46,8 @@ export interface LeetCodeSnapshot {
   profileRanking: number | null;
   solved: LeetCodeDifficultyCounts;
   contest: LeetCodeContestStats;
+  /** Attended contest rating history (oldest first). Absent on old caches. */
+  contestHistory?: LeetCodeContestHistoryEntry[];
   recentAccepted: LeetCodeRecentSubmission[];
   /**
    * ISO-8601 timestamp when the public profile lookup succeeded.

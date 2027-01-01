@@ -2,9 +2,17 @@ import type { AppDatabase } from '@/db';
 
 import { RemoteError } from '@/lib/errors';
 import type { Remote } from '@/lib/remote';
-import type { PendingOp, Profile } from '@/types';
+import type { PendingOp } from '@/types';
 import { saveCache } from './cache';
-import { listOps, markFailed, markSynced } from './queue';
+import {
+  isOpReady,
+  listOps,
+  markFailed,
+  markSynced,
+  pruneStaleFailedOps,
+  pruneSyncedOps,
+  retryBackoffMs,
+} from './queue';
 
 /**
  * Flushes queued offline edits to the server, oldest first.
@@ -18,12 +26,61 @@ import { listOps, markFailed, markSynced } from './queue';
  *
  * Returns a summary so callers can show how many changes synced / failed.
  */
+/**
+ * In-flight guard: the connectivity effect and the ready effect can both call
+ * flush at the same time; concurrent runs would read the same pending ops and
+ * apply them twice (goals.replace interleaving can even drop goals).
+ *
+ * A duplicate call returns `{0, 0}` immediately instead of queueing behind the
+ * running flush — but it sets `rerunRequested`, so the in-flight run loops once
+ * more when it finishes. That matters for manual Retry: `retryFailed` re-queues
+ * failed ops and flushes, and if a flush is already running, its op snapshot
+ * predates the re-queue — without the follow-up run the retried ops would sit
+ * untouched until the next connectivity event.
+ */
+interface FlushEntry {
+  rerunRequested: boolean;
+}
+
+const inFlight = new Map<string, FlushEntry>();
+
 export async function flushQueue(
   db: AppDatabase,
   remote: Remote,
   userId: string,
+  nowMs = Date.now(),
 ): Promise<{ synced: number; failed: number }> {
-  const ops = await listOps(db, userId, 'pending');
+  const active = inFlight.get(userId);
+  if (active) {
+    active.rerunRequested = true;
+    return { synced: 0, failed: 0 };
+  }
+
+  const entry: FlushEntry = { rerunRequested: false };
+  inFlight.set(userId, entry);
+  let total = { synced: 0, failed: 0 };
+  try {
+    do {
+      entry.rerunRequested = false;
+      const result = await flushQueueInner(db, remote, userId, nowMs);
+      total = { synced: total.synced + result.synced, failed: total.failed + result.failed };
+    } while (entry.rerunRequested);
+    return total;
+  } finally {
+    inFlight.delete(userId);
+  }
+}
+
+async function flushQueueInner(
+  db: AppDatabase,
+  remote: Remote,
+  userId: string,
+  nowMs: number,
+): Promise<{ synced: number; failed: number }> {
+  // Pending ops go immediately. Failed ops wait for their backoff window so a
+  // permanent rejection is not retried on every connectivity event; the
+  // manual Retry sync action clears that window and retries at once.
+  const ops = (await listOps(db, userId)).filter((op) => isOpReady(op, nowMs));
   let synced = 0;
   let failed = 0;
 
@@ -31,7 +88,12 @@ export async function flushQueue(
     try {
       const result = await applyOp(db, remote, userId, op);
       if (result === 'conflict') {
-        await markFailed(db, op.id, 'Changed on another device — your edit was not applied.');
+        await scheduleFailure(
+          db,
+          op,
+          'Changed on another device — your edit was not applied.',
+          nowMs,
+        );
         failed += 1;
       } else {
         await markSynced(db, op.id);
@@ -43,12 +105,28 @@ export async function flushQueue(
         break;
       }
       // Server-side rejection: keep the error visible, never swallow it.
-      await markFailed(db, op.id, error instanceof Error ? error.message : String(error));
+      await scheduleFailure(db, op, error instanceof Error ? error.message : String(error), nowMs);
       failed += 1;
     }
   }
 
+  // Keep the table small: synced ops have served their purpose, and failed
+  // ops older than the retention window are dropped.
+  await pruneSyncedOps(db, userId);
+  await pruneStaleFailedOps(db, userId, nowMs);
+
   return { synced, failed };
+}
+
+async function scheduleFailure(
+  db: AppDatabase,
+  op: PendingOp,
+  error: string,
+  nowMs: number,
+): Promise<void> {
+  const attempts = op.attempts + 1;
+  const nextAttemptAt = new Date(nowMs + retryBackoffMs(attempts)).toISOString();
+  await markFailed(db, op.id, error, { attempts, nextAttemptAt });
 }
 
 type ApplyResult = 'applied' | 'conflict';
@@ -124,6 +202,15 @@ async function applyOp(
     }
 
     case 'goals.replace': {
+      const serverGoals = await remote.fetchGoals(userId);
+      const serverNewest = latestUpdatedAt(serverGoals);
+      if (
+        serverNewest !== null &&
+        op.baseUpdatedAt &&
+        timeMs(serverNewest) > timeMs(op.baseUpdatedAt)
+      ) {
+        return 'conflict';
+      }
       const goals = await remote.replaceGoals(
         userId,
         (payload.goals as { platform: string; goalType: string; targetValue: number }[]).map(
@@ -160,14 +247,20 @@ function isCurrent(
   if (!baseUpdatedAt) {
     return true; // Edit wasn't based on a server snapshot (first offline write).
   }
-  return server.updatedAt <= baseUpdatedAt;
+  return timeMs(server.updatedAt) <= timeMs(baseUpdatedAt);
 }
 
-/** Convenience used by the profile screen to seed the cache on first load. */
-export async function cacheProfile(
-  db: AppDatabase,
-  userId: string,
-  profile: Profile,
-): Promise<void> {
-  await saveCache(db, userId, 'profile', profile);
+/** Parses an ISO timestamp to epoch ms; invalid values sort as oldest. */
+export function timeMs(iso: string): number {
+  const parsed = Date.parse(iso);
+  return Number.isFinite(parsed) ? parsed : 0;
+}
+
+/** Latest `updatedAt` across rows, or null when empty. Compares instants, not strings. */
+export function latestUpdatedAt(rows: { updatedAt: string }[]): string | null {
+  return rows.reduce<string | null>(
+    (newest, row) =>
+      newest === null || timeMs(row.updatedAt) > timeMs(newest) ? row.updatedAt : newest,
+    null,
+  );
 }

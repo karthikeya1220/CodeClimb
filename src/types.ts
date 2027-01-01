@@ -20,59 +20,8 @@ export interface Problem {
   /** Acceptance rate in percent. */
   acceptance: number;
   estimatedMinutes: number;
-}
-
-export interface PlatformStat {
-  platform: PlatformId;
-  solved: number;
-  /** Total problems available on the platform, used for progress ratios. */
-  total: number;
-  solvedThisWeek: number;
-}
-
-export interface MissionTask {
-  id: string;
-  title: string;
-  detail: string;
-  minutes: number;
-  done: boolean;
-}
-
-export interface HomeSummary {
-  totalSolved: number;
-  streakDays: number;
-  longestStreak: number;
-  dailyGoal: number;
-  platforms: PlatformStat[];
-  mission: MissionTask[];
-}
-
-export interface Contest {
-  id: string;
-  name: string;
-  platform: PlatformId;
-  /** ISO-8601 timestamp. */
-  startsAt: string;
-  durationMinutes: number;
-}
-
-export interface RevisionTask {
-  id: string;
-  problemTitle: string;
-  platform: PlatformId;
-  difficulty: Difficulty;
-  /** Why the problem is queued for revision. */
-  reason: string;
-  /** Days until the next review is due. 0 means due today. */
-  dueInDays: number;
-  /** How many times the problem has already been reviewed. */
-  reviewRound: number;
-}
-
-export interface PlatformConnection {
-  platform: PlatformId;
-  handle: string | null;
-  connected: boolean;
+  /** LeetCode premium-only problem (open access is paywalled). */
+  isPaidOnly?: boolean;
 }
 
 export type ThemePreference = 'system' | 'dark' | 'light';
@@ -83,7 +32,6 @@ export interface AppSettings {
   oledMode: boolean;
   /** Problems the user wants to solve per day. */
   dailyGoal: number;
-  remindUpsolve: boolean;
   /** Local adaptive daily nudge (auto-cancelled once daily goal is met). */
   smartReminderEnabled: boolean;
   /** Optional weekly scheduled rest day (0 = Sunday .. 6 = Saturday). */
@@ -143,9 +91,6 @@ export interface UserGoal {
   updatedAt: string;
 }
 
-/** Local state of a change relative to the server. */
-export type SyncState = 'synced' | 'pending' | 'failed';
-
 /** A profile/account/goals edit that could not reach the server yet. */
 export type PendingOpKind =
   'profile.update' | 'account.upsert' | 'account.delete' | 'goals.replace';
@@ -162,5 +107,9 @@ export interface PendingOp {
   status: PendingOpStatus;
   /** Populated when `status === 'failed'`; surfaced in the UI, never swallowed. */
   error: string | null;
+  /** Number of automatic retry attempts after failures (drives backoff). */
+  attempts: number;
+  /** ISO time before which the next automatic retry must wait; null = immediately. */
+  nextAttemptAt: string | null;
   createdAt: string;
 }

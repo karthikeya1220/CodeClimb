@@ -187,8 +187,11 @@ describe('reminders store (LeetCode-only)', () => {
     scheduler.setPermission('denied');
     const store3 = createRemindersStore({ scheduler, nowMs: () => NOW_MS });
     await store3.getState().hydrate(db);
-    expect(Object.keys(store3.getState().reminders)).toHaveLength(0);
-    expect(db._rows.reminders.size).toBe(0);
+    // Denied permission must NOT wipe stored reminders — they stay so
+    // re-granting permission can restore them. (Only the OS-missing row was
+    // cleaned up while permission was still granted.)
+    expect(db._rows.reminders.size).toBe(1);
+    expect(Object.keys(store3.getState().reminders)).toHaveLength(1);
   });
 
   it('keeps existing reminder intact if scheduling API fails', async () => {

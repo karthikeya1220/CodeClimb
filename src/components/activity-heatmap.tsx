@@ -39,7 +39,12 @@ export function ActivityHeatmap({ series, subtitle }: ActivityHeatmapProps) {
         ) : null}
       </View>
 
-      <View style={styles.grid} accessibilityLabel="14-day activity heatmap">
+      <View
+        style={styles.grid}
+        accessible
+        accessibilityRole="image"
+        accessibilityLabel={`Activity heatmap: ${series.map((p) => `${p.label} ${p.uniqueSolved}`).join(', ')}`}
+      >
         {series.map((point) => (
           <View key={point.dateKey} style={styles.cellCol}>
             <View style={[styles.cell, { backgroundColor: colorFor(point.uniqueSolved) }]} />

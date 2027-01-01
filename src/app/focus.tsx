@@ -1,8 +1,16 @@
 import { router, useLocalSearchParams } from 'expo-router';
 import { useSQLiteContext } from 'expo-sqlite';
-import { CheckCircle2, ChevronLeft, Flag, Pause, Play, RotateCcw } from 'lucide-react-native';
+import {
+  CheckCircle2,
+  ChevronLeft,
+  Flag,
+  NotebookPen,
+  Pause,
+  Play,
+  RotateCcw,
+} from 'lucide-react-native';
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { Pressable, ScrollView, StyleSheet, TextInput, View } from 'react-native';
+import { Pressable, ScrollView, StyleSheet, Alert, TextInput, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import Svg, { Circle } from 'react-native-svg';
 
@@ -16,6 +24,7 @@ import { saveFocusSession, type FocusOutcome } from '@/db/focus';
 import { addUpsolveItem } from '@/db/upsolve';
 import { useTheme } from '@/hooks/use-theme';
 import { useAuthStore } from '@/store/auth';
+import { useReviewStore } from '@/store/review';
 import type { Difficulty } from '@/types';
 import { hapticImpact, hapticSuccess, hapticTick } from '@/utils/haptics';
 
@@ -61,22 +70,32 @@ export default function FocusModeScreen() {
   const [running, setRunning] = useState(false);
   const [laps, setLaps] = useState<AttemptLap[]>([]);
   const [savedOutcome, setSavedOutcome] = useState<FocusOutcome | null>(null);
+  const [saveError, setSaveError] = useState<string | null>(null);
   const completedRef = useRef(false);
+  // Wall-clock anchor: elapsed is derived from Date.now() so backgrounding
+  // the app (which throttles setInterval) no longer undercounts the session.
+  const anchorRef = useRef(0);
+  const elapsedRef = useRef(0);
+
+  useEffect(() => {
+    elapsedRef.current = elapsed;
+  }, [elapsed]);
 
   useEffect(() => {
     if (!running) return;
+    anchorRef.current = Date.now() - elapsedRef.current * 1000;
     const id = setInterval(() => {
-      setElapsed((prev) => {
-        if (prev + 1 >= totalSeconds) {
-          setRunning(false);
-          if (!completedRef.current) {
-            completedRef.current = true;
-            hapticSuccess();
-          }
-          return totalSeconds;
+      const next = Math.min(totalSeconds, Math.floor((Date.now() - anchorRef.current) / 1000));
+      if (next >= totalSeconds) {
+        setElapsed(totalSeconds);
+        setRunning(false);
+        if (!completedRef.current) {
+          completedRef.current = true;
+          hapticSuccess();
         }
-        return prev + 1;
-      });
+      } else {
+        setElapsed(next);
+      }
     }, 1000);
     return () => clearInterval(id);
   }, [running, totalSeconds]);
@@ -101,12 +120,29 @@ export default function FocusModeScreen() {
     setRunning((prev) => !prev);
   };
 
+  const handleExit = () => {
+    if (elapsed > 0 && !savedOutcome) {
+      Alert.alert(
+        'Leave without saving?',
+        'Your session log will be lost.',
+        [
+          { text: 'Keep focusing', style: 'cancel' },
+          { text: 'Leave', style: 'destructive', onPress: () => router.back() },
+        ],
+        { cancelable: true },
+      );
+      return;
+    }
+    router.back();
+  };
+
   const handleReset = () => {
     hapticTick();
     setRunning(false);
     setElapsed(0);
     setLaps([]);
     setSavedOutcome(null);
+    setSaveError(null);
     completedRef.current = false;
   };
 
@@ -126,6 +162,7 @@ export default function FocusModeScreen() {
         elapsedSeconds: elapsed,
         attempts: laps.length,
         outcome,
+        laps: [...laps].reverse(),
       });
       if (outcome === 'upsolve') {
         await addUpsolveItem(db, userId, {
@@ -134,10 +171,12 @@ export default function FocusModeScreen() {
           note: `Logged from Focus Mode (${laps.length} lap${laps.length === 1 ? '' : 's'})`,
           dueInDays: 1,
         });
+        await useReviewStore.getState().load(db, userId);
       }
       setSavedOutcome(outcome);
+      setSaveError(null);
     } catch {
-      // Non-fatal: keep user on screen without crashing.
+      setSaveError('Could not save this session. Please try again.');
     }
   };
 
@@ -166,7 +205,7 @@ export default function FocusModeScreen() {
       >
         {/* Header */}
         <View style={styles.header}>
-          <CircleButton onPress={() => router.back()} accessibilityLabel="Exit Focus Mode">
+          <CircleButton onPress={handleExit} accessibilityLabel="Exit Focus Mode">
             <ChevronLeft size={20} color={theme.strong} strokeWidth={1.8} />
           </CircleButton>
           <ThemedText variant="section">Focus Mode</ThemedText>
@@ -187,6 +226,22 @@ export default function FocusModeScreen() {
           ]}
           accessibilityLabel="Focus session problem title"
         />
+
+        {title.trim().length > 0 ? (
+          <Pressable
+            onPress={() => router.push({ pathname: '/problem', params: { title: title.trim() } })}
+            accessibilityRole="button"
+            accessibilityLabel="Open notes and attempt history for this problem"
+            style={({ pressed }) => [
+              styles.notesLink,
+              { backgroundColor: theme.backgroundElement },
+              pressed && styles.pressed,
+            ]}
+          >
+            <NotebookPen size={15} color={theme.strong} strokeWidth={1.8} />
+            <ThemedText variant="smallBold">Notes & attempt history</ThemedText>
+          </Pressable>
+        ) : null}
 
         {/* Duration switcher */}
         <SegmentedControl
@@ -337,6 +392,11 @@ export default function FocusModeScreen() {
         {/* Save outcome actions */}
         <Card style={styles.finishCard}>
           <ThemedText variant="smallBold">Finish & save session</ThemedText>
+          {saveError ? (
+            <ThemedText variant="small" style={{ color: theme.danger ?? theme.warning }}>
+              {saveError}
+            </ThemedText>
+          ) : null}
           {savedOutcome ? (
             <View style={styles.savedRow}>
               <CheckCircle2 size={16} color={theme.success} />
@@ -460,6 +520,17 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
     gap: 6,
+  },
+  notesLink: {
+    height: 42,
+    borderRadius: Radius.md,
+    paddingHorizontal: 14,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+  },
+  pressed: {
+    opacity: 0.65,
   },
   lapsCard: {
     gap: 8,

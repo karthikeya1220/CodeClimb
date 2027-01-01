@@ -31,8 +31,20 @@ type AuthState = {
   signUp: (email: string, password: string) => Promise<'signed_in' | 'needs_confirmation'>;
   signOut: () => Promise<void>;
   resetPassword: (email: string) => Promise<boolean>;
+  changePassword: (currentPassword: string, newPassword: string) => Promise<boolean>;
+  changeEmail: (currentPassword: string, newEmail: string) => Promise<boolean>;
+  deleteUserAccount: (currentPassword: string) => Promise<boolean>;
   clearError: () => void;
 };
+
+/** Maps a failed re-authentication to copy the user can act on. */
+function accountChangeMessage(cause: unknown): string {
+  const code = (cause as { code?: string } | null)?.code ?? null;
+  if (code === 'invalid_credentials') {
+    return 'Current password is wrong.';
+  }
+  return friendlyAuthMessage(cause);
+}
 
 /**
  * Auth store factory — takes a `Remote` so tests inject fakes directly
@@ -131,6 +143,47 @@ export function createAuthStore(remote: Remote) {
         return true;
       } catch (cause) {
         set({ busy: false, error: friendlyAuthMessage(cause) });
+        return false;
+      }
+    },
+
+    changePassword: async (currentPassword, newPassword) => {
+      set({ busy: true, error: null });
+      try {
+        await remote.changePassword(currentPassword, newPassword);
+        set({ busy: false });
+        return true;
+      } catch (cause) {
+        set({ busy: false, error: accountChangeMessage(cause) });
+        return false;
+      }
+    },
+
+    changeEmail: async (currentPassword, newEmail) => {
+      set({ busy: true, error: null });
+      try {
+        await remote.changeEmail(currentPassword, newEmail);
+        set({ busy: false });
+        return true;
+      } catch (cause) {
+        set({ busy: false, error: accountChangeMessage(cause) });
+        return false;
+      }
+    },
+
+    deleteUserAccount: async (currentPassword) => {
+      set({ busy: true, error: null });
+      try {
+        await remote.deleteUserAccount(currentPassword);
+        set({
+          status: 'unauthenticated',
+          user: null,
+          busy: false,
+          needsConfirmation: false,
+        });
+        return true;
+      } catch (cause) {
+        set({ busy: false, error: accountChangeMessage(cause) });
         return false;
       }
     },

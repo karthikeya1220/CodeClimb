@@ -33,7 +33,14 @@ export function FocusDonut({ segments, size = 104 }: FocusDonutProps) {
 
   return (
     <View style={styles.row}>
-      <View style={{ width: size, height: size }}>
+      <View
+        style={{ width: size, height: size }}
+        accessible
+        accessibilityRole="image"
+        accessibilityLabel={segments
+          .map((seg) => `${seg.label} ${Math.round((Math.max(0, seg.value) / total) * 100)}%`)
+          .join(', ')}
+      >
         <Svg width={size} height={size}>
           {segments.map((seg, idx) => {
             const radius = center - strokeWidth / 2 - idx * (strokeWidth + ringGap);

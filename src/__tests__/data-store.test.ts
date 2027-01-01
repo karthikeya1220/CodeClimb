@@ -257,7 +257,8 @@ describe('data store — offline queue & sync', () => {
     expect(store.getState().fromCache).toBe(false);
 
     const ops = await listOps(db, USER);
-    expect(ops[0].status).toBe('synced');
+    // Synced ops are pruned by the flush — nothing lingers in the queue.
+    expect(ops).toHaveLength(0);
   });
 
   it('queues an offline profile edit and syncs it later', async () => {

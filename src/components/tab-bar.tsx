@@ -15,6 +15,8 @@ import { GlassSurface } from './surface';
 
 import { Fonts, Shadow } from '@/constants/theme';
 import { useColorSchemePreference, useTheme } from '@/hooks/use-theme';
+import { useTodayKey } from '@/hooks/use-today-key';
+import { useReviewStore } from '@/store/review';
 import { hapticImpact, hapticTick } from '@/utils/haptics';
 
 const CAPSULE_PAD = 6;
@@ -46,6 +48,12 @@ export function GlassTabBar({
   const theme = useTheme();
   const isDark = useColorSchemePreference() === 'dark';
   const [rowWidth, setRowWidth] = useState(0);
+
+  const reviewItems = useReviewStore((store) => store.items);
+  const todayKey = useTodayKey();
+  const dueReviewCount = reviewItems.filter(
+    (item) => !item.done && item.dueDate <= todayKey,
+  ).length;
 
   const tabCount = state.routes.length;
   const innerWidth = Math.max(0, rowWidth - CAPSULE_PAD * 2);
@@ -113,6 +121,7 @@ export function GlassTabBar({
                   key={route.key}
                   focused={focused}
                   label={label}
+                  badgeCount={route.name === 'practice' ? dueReviewCount : 0}
                   renderIcon={icon}
                   onPress={() => {
                     const event = emitter.emit({
@@ -156,25 +165,32 @@ export function GlassTabBar({
 function TabButton({
   focused,
   label,
+  badgeCount = 0,
   renderIcon,
   onPress,
 }: {
   focused: boolean;
   label: string;
+  badgeCount?: number;
   renderIcon?: (props: { focused: boolean; color: string; size: number }) => ReactNode;
   onPress: () => void;
 }) {
+  const theme = useTheme();
   const isDark = useColorSchemePreference() === 'dark';
 
   // High-contrast pairs meeting WCAG 2.2 AA in Light, Dark, and OLED Midnight
   const color = focused ? (isDark ? '#121210' : '#FFFFFF') : isDark ? '#B4B3AB' : '#4F4E49';
+  const badgeBackground = focused ? (isDark ? '#121210' : '#FFFFFF') : theme.danger;
+  const badgeForeground = focused ? (isDark ? '#FFFFFF' : theme.accentBlue) : '#FFFFFF';
 
   return (
     <Pressable
       onPress={onPress}
       accessibilityRole="tab"
       accessibilityState={{ selected: focused }}
-      accessibilityLabel={label}
+      accessibilityLabel={
+        badgeCount > 0 ? `${label}, ${badgeCount} review${badgeCount === 1 ? '' : 's'} due` : label
+      }
       style={({ pressed }) => [styles.tabSlot, pressed && styles.pressed]}
     >
       <View style={styles.iconWrap} importantForAccessibility="no-hide-descendants">
@@ -183,6 +199,13 @@ function TabButton({
           color,
           size: 19,
         })}
+        {badgeCount > 0 ? (
+          <View style={[styles.badge, { backgroundColor: badgeBackground }]}>
+            <Text style={[styles.badgeText, { color: badgeForeground }]}>
+              {badgeCount > 9 ? '9+' : badgeCount}
+            </Text>
+          </View>
+        ) : null}
       </View>
       <Text
         numberOfLines={1}
@@ -253,6 +276,25 @@ const styles = StyleSheet.create({
     height: 20,
     alignItems: 'center',
     justifyContent: 'center',
+  },
+  badge: {
+    position: 'absolute',
+    top: -4,
+    right: -10,
+    minWidth: 15,
+    height: 15,
+    borderRadius: 8,
+    paddingHorizontal: 3,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  badgeText: {
+    fontSize: 9,
+    lineHeight: 11,
+    fontFamily: Fonts.semiBold,
+    fontWeight: '600',
+    includeFontPadding: false,
+    fontVariant: ['tabular-nums'],
   },
   label: {
     fontSize: 9.5,

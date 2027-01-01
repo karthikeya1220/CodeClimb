@@ -3,8 +3,8 @@ import { router } from 'expo-router';
 import { useSQLiteContext } from 'expo-sqlite';
 import {
   BarChart3,
-  Bell,
   ChevronRight,
+  KeyRound,
   LogOut,
   Minus,
   Moon,
@@ -46,6 +46,7 @@ import { loadRecentFocusSessions } from '@/db/focus';
 import { useColorSchemePreference, useTheme } from '@/hooks/use-theme';
 import { validateDisplayName } from '@/lib/validation';
 import { cancelSmartDailyReminder } from '@/platforms/contests/smart-reminders';
+import { cancelDueReviewReminder } from '@/platforms/reviews/review-reminders';
 import { useAuthStore } from '@/store/auth';
 import { useDataStore } from '@/store/data';
 import { useLeetCodeStore } from '@/store/leetcode';
@@ -128,7 +129,8 @@ export default function ProfileScreen() {
   const unsyncedCount = useDataStore((state) => state.unsyncedCount);
   const dataError = useDataStore((state) => state.error);
   const loadData = useDataStore((state) => state.load);
-  const flushData = useDataStore((state) => state.flush);
+  const retryFailedData = useDataStore((state) => state.retryFailed);
+  const discardFailedData = useDataStore((state) => state.discardFailed);
   const updateProfile = useDataStore((state) => state.updateProfile);
   const saveGoals = useDataStore((state) => state.saveGoals);
 
@@ -573,9 +575,10 @@ export default function ProfileScreen() {
             <Pressable
               onPress={() => {
                 hapticImpact();
-                if (authUser) void flushData(db, authUser.id);
+                if (authUser) void retryFailedData(db, authUser.id);
               }}
               accessibilityRole="button"
+              accessibilityLabel="Retry syncing failed changes"
             >
               <ThemedText variant="smallBold" style={{ color: theme.warning }}>
                 Retry
@@ -585,7 +588,27 @@ export default function ProfileScreen() {
         </Notice>
       ) : null}
 
-      {dataError ? (
+      {dataError && unsyncedCount > 0 ? (
+        <Notice tone="error">
+          <View style={styles.syncWarnRow}>
+            <ThemedText variant="small" themeColor="danger" style={styles.flex1}>
+              {dataError}
+            </ThemedText>
+            <Pressable
+              onPress={() => {
+                hapticImpact();
+                if (authUser) void discardFailedData(db, authUser.id);
+              }}
+              accessibilityRole="button"
+              accessibilityLabel="Discard changes that could not be synced"
+            >
+              <ThemedText variant="smallBold" style={{ color: theme.danger }}>
+                Discard
+              </ThemedText>
+            </Pressable>
+          </View>
+        </Notice>
+      ) : dataError ? (
         <Notice tone="error">
           <ThemedText variant="small" themeColor="danger">
             {dataError}
@@ -664,6 +687,22 @@ export default function ProfileScreen() {
               subtitle={
                 <ThemedText variant="small" themeColor="muted">
                   Heatmap, rating trend & share card
+                </ThemedText>
+              }
+              trailing={<ChevronRight size={16} color={theme.muted} strokeWidth={1.75} />}
+            />
+            <ListRow
+              divider
+              onPress={() => router.push('/account')}
+              leading={
+                <IconWell bg={theme.track}>
+                  <KeyRound size={15} color={theme.strong} strokeWidth={1.9} />
+                </IconWell>
+              }
+              title={<ThemedText variant="heading">Account & security</ThemedText>}
+              subtitle={
+                <ThemedText variant="small" themeColor="muted">
+                  Change email or password · export data · delete account
                 </ThemedText>
               }
               trailing={<ChevronRight size={16} color={theme.muted} strokeWidth={1.75} />}
@@ -796,29 +835,6 @@ export default function ProfileScreen() {
             <ListRow
               divider
               leading={
-                <IconWell bg={theme.track}>
-                  <Bell size={15} color={theme.strong} strokeWidth={1.85} />
-                </IconWell>
-              }
-              title={<ThemedText variant="heading">Practice reminder</ThemedText>}
-              trailing={
-                <Switch
-                  value={settings.remindUpsolve}
-                  onValueChange={(value) => {
-                    hapticTick();
-                    persist({ remindUpsolve: value });
-                  }}
-                  accessibilityLabel="Practice reminder"
-                  trackColor={switchTrack}
-                  ios_backgroundColor={theme.track}
-                  thumbColor="#FFFFFF"
-                />
-              }
-            />
-
-            <ListRow
-              divider
-              leading={
                 <IconWell bg={withAlpha(theme.success, isDark ? 0.16 : 0.1)}>
                   <Zap size={15} color={theme.success} strokeWidth={1.9} />
                 </IconWell>
@@ -826,7 +842,7 @@ export default function ProfileScreen() {
               title={<ThemedText variant="heading">Smart daily nudge</ThemedText>}
               subtitle={
                 <ThemedText variant="small" themeColor="muted">
-                  Only fires if today’s goal is unmet
+                  Goal nudge when unmet · review reminder when due
                 </ThemedText>
               }
               trailing={
@@ -837,6 +853,7 @@ export default function ProfileScreen() {
                     persist({ smartReminderEnabled: value });
                     if (!value) {
                       void cancelSmartDailyReminder();
+                      void cancelDueReviewReminder();
                     }
                   }}
                   accessibilityLabel="Smart daily nudge"
@@ -854,8 +871,8 @@ export default function ProfileScreen() {
       {confirmSignOut ? (
         <Notice tone="warning">
           <ThemedText variant="small" themeColor="warning">
-            You have {unsyncedCount} unsynced change{unsyncedCount === 1 ? '' : 's'}. Sign out
-            anyway? They stay saved locally for your next login.
+            You have {unsyncedCount} unsynced change{unsyncedCount === 1 ? '' : 's'}. Signing out
+            discards them and clears cached server data from this device.
           </ThemedText>
           <View style={styles.signOutConfirmRow}>
             <Pressable onPress={() => void signOut()} accessibilityRole="button">

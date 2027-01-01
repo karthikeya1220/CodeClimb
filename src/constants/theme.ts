@@ -24,10 +24,11 @@ export const Colors = {
     elevated: '#242420',
     darkSurface: '#242420',
 
-    /* Core semantic tokens matching spec */
+    /* Core semantic tokens matching spec.
+     * AA-checked against background #121210 (≥4.5:1). */
     text: '#F4F3EF',
     textSecondary: '#8E8D86',
-    textMuted: '#73726B',
+    textMuted: '#85847D',
     muted: '#8E8D86',
     strong: '#DCDAD3',
     track: '#292824',
@@ -82,11 +83,12 @@ export const Colors = {
     elevated: '#FFFFFF',
     darkSurface: '#181816',
 
-    /* Core semantic tokens matching spec */
+    /* Core semantic tokens matching spec.
+     * AA-checked against background #F3F2EE and track #EAE8E2 (≥4.5:1). */
     text: '#181816',
-    textSecondary: '#7A7872',
-    textMuted: '#98968F',
-    muted: '#7A7872',
+    textSecondary: '#5F5D57',
+    textMuted: '#67655F',
+    muted: '#66645E',
     strong: '#2E2D2A',
     track: '#EAE8E2',
 

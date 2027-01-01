@@ -16,7 +16,15 @@ export interface FakeRemote extends Remote {
   _accounts: Map<string, PlatformAccount[]>;
   _goals: Map<string, UserGoal[]>;
   /** Call counters. */
-  _calls: { signIn: number; signUp: number; signOut: number; resetPassword: number };
+  _calls: {
+    signIn: number;
+    signUp: number;
+    signOut: number;
+    resetPassword: number;
+    changePassword: number;
+    changeEmail: number;
+    deleteUserAccount: number;
+  };
 }
 
 let idCounter = 0;
@@ -41,7 +49,15 @@ export function createFakeRemote(options: { user?: AuthUser | null } = {}): Fake
     _profiles: profiles,
     _accounts: accounts,
     _goals: goals,
-    _calls: { signIn: 0, signUp: 0, signOut: 0, resetPassword: 0 },
+    _calls: {
+      signIn: 0,
+      signUp: 0,
+      signOut: 0,
+      resetPassword: 0,
+      changePassword: 0,
+      changeEmail: 0,
+      deleteUserAccount: 0,
+    },
 
     async signUp(email) {
       remote._calls.signUp += 1;
@@ -84,6 +100,44 @@ export function createFakeRemote(options: { user?: AuthUser | null } = {}): Fake
       if (email === 'missing@example.com') {
         throw new RemoteError('User not found', { code: 'user_not_found' });
       }
+    },
+
+    async changePassword(currentPassword) {
+      remote._calls.changePassword += 1;
+      if (remote.offline) {
+        throw networkDown();
+      }
+      if (currentPassword === 'wrong-password') {
+        throw new RemoteError('Invalid login credentials', { code: 'invalid_credentials' });
+      }
+    },
+
+    async changeEmail(currentPassword) {
+      remote._calls.changeEmail += 1;
+      if (remote.offline) {
+        throw networkDown();
+      }
+      if (currentPassword === 'wrong-password') {
+        throw new RemoteError('Invalid login credentials', { code: 'invalid_credentials' });
+      }
+    },
+
+    async deleteUserAccount(currentPassword) {
+      remote._calls.deleteUserAccount += 1;
+      if (remote.offline) {
+        throw networkDown();
+      }
+      if (currentPassword === 'wrong-password') {
+        throw new RemoteError('Invalid login credentials', { code: 'invalid_credentials' });
+      }
+      const userId = currentSession?.id;
+      if (userId) {
+        profiles.delete(userId);
+        accounts.delete(userId);
+        goals.delete(userId);
+      }
+      currentSession = null;
+      authHandlers.forEach((handler) => handler(null));
     },
 
     async getSessionUser() {

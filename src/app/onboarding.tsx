@@ -19,6 +19,7 @@ import {
 } from '@/lib/validation';
 import { useAuthStore } from '@/store/auth';
 import { useDataStore } from '@/store/data';
+import { useSettingsStore } from '@/store/settings';
 
 type Step = 'profile' | 'leetcode' | 'milestone';
 
@@ -39,6 +40,7 @@ export default function OnboardingScreen() {
   const updateProfile = useDataStore((state) => state.updateProfile);
   const saveAccount = useDataStore((state) => state.saveAccount);
   const saveGoals = useDataStore((state) => state.saveGoals);
+  const saveSettings = useSettingsStore((state) => state.save);
   const dataError = useDataStore((state) => state.error);
 
   const [step, setStep] = useState<Step>('profile');
@@ -114,6 +116,10 @@ export default function OnboardingScreen() {
         dailyGoal,
         onboardingCompleted: true,
       });
+
+      // Home/Practice read the daily goal from settings, not the profile —
+      // persist it there too so the onboarding choice actually takes effect.
+      await saveSettings(db, { dailyGoal });
     } catch (cause) {
       setSubmitError(
         cause instanceof Error ? cause.message : 'Could not finish setup. Please try again.',

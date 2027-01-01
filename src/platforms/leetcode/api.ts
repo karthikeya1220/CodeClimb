@@ -12,7 +12,12 @@ import type { LeetCodeErrorKind } from './types';
 export const LEETCODE_GRAPHQL_URL = 'https://leetcode.com/graphql';
 
 export const DEFAULT_LEETCODE_TIMEOUT_MS = 12_000;
-export const DEFAULT_RECENT_LIMIT = 10;
+/**
+ * Recent-accepted feed size. 10 undercounted days with more solves and
+ * truncated streaks; 100 covers realistic daily volume while staying one
+ * small GraphQL response.
+ */
+export const DEFAULT_RECENT_LIMIT = 100;
 
 export class LeetCodeApiError extends Error {
   readonly kind: LeetCodeErrorKind;
@@ -50,6 +55,21 @@ export interface RawLeetCodeProfileResponse {
     globalRanking?: number | null;
     attendedContestsCount?: number | null;
   } | null;
+  userContestRankingHistory?:
+    | {
+        attended?: boolean;
+        rating?: number | null;
+        ranking?: number | null;
+        problemsSolved?: number | null;
+        totalProblems?: number | null;
+        finishTimeInSeconds?: number | null;
+        contest?: {
+          title?: string;
+          titleSlug?: string;
+          startTime?: number;
+        } | null;
+      }[]
+    | null;
   recentAcSubmissionList?:
     | {
         id?: string | number;
@@ -60,7 +80,7 @@ export interface RawLeetCodeProfileResponse {
     | null;
 }
 
-interface GraphQLEnvelope<T> {
+export interface GraphQLEnvelope<T> {
   data?: T | null;
   errors?: { message?: string }[] | null;
 }
@@ -86,6 +106,19 @@ const USER_PROFILE_QUERY = `
       globalRanking
       attendedContestsCount
     }
+    userContestRankingHistory(username: $username) {
+      attended
+      rating
+      ranking
+      problemsSolved
+      totalProblems
+      finishTimeInSeconds
+      contest {
+        title
+        titleSlug
+        startTime
+      }
+    }
     recentAcSubmissionList(username: $username, limit: $limit) {
       id
       title
@@ -96,18 +129,16 @@ const USER_PROFILE_QUERY = `
 `;
 
 /**
- * Fetches public LeetCode profile, solved-problem breakdown, contest ranking,
- * and recent accepted submissions in a single GraphQL request.
+ * Low-level GraphQL POST for the public LeetCode endpoint.
+ *
+ * Handles web CORS rejection, timeouts, rate limits, non-2xx responses, and
+ * malformed JSON. Callers validate the `data`/`errors` payload themselves.
  */
-export async function fetchLeetCodeProfile(
-  username: string,
+export async function requestLeetCodeGraphQL<T>(
+  query: string,
+  variables: Record<string, unknown>,
   options: LeetCodeRequestOptions = {},
-): Promise<RawLeetCodeProfileResponse> {
-  const trimmed = username.trim();
-  if (!trimmed) {
-    throw new LeetCodeApiError('LeetCode username is required.', 'invalid_username');
-  }
-
+): Promise<{ envelope: GraphQLEnvelope<T>; httpStatus: number }> {
   const fetchImpl = options.fetchImpl ?? fetch;
   // Avoid firing doomed CORS preflight requests in browsers (Android/iOS work directly).
   if (Platform.OS === 'web' && !options.fetchImpl) {
@@ -118,7 +149,6 @@ export async function fetchLeetCodeProfile(
   }
   const timeoutMs = options.timeoutMs ?? DEFAULT_LEETCODE_TIMEOUT_MS;
   const url = options.url ?? LEETCODE_GRAPHQL_URL;
-  const recentLimit = options.recentLimit ?? DEFAULT_RECENT_LIMIT;
 
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), timeoutMs);
@@ -131,10 +161,7 @@ export async function fetchLeetCodeProfile(
         'Content-Type': 'application/json',
         Accept: 'application/json',
       },
-      body: JSON.stringify({
-        query: USER_PROFILE_QUERY,
-        variables: { username: trimmed, limit: recentLimit },
-      }),
+      body: JSON.stringify({ query, variables }),
       signal: controller.signal,
     });
   } catch (cause) {
@@ -163,9 +190,9 @@ export async function fetchLeetCodeProfile(
     );
   }
 
-  let body: GraphQLEnvelope<RawLeetCodeProfileResponse> | null = null;
+  let body: GraphQLEnvelope<T> | null = null;
   try {
-    body = (await response.json()) as GraphQLEnvelope<RawLeetCodeProfileResponse>;
+    body = (await response.json()) as GraphQLEnvelope<T>;
   } catch {
     body = null;
   }
@@ -184,23 +211,46 @@ export async function fetchLeetCodeProfile(
     });
   }
 
+  return { envelope: body, httpStatus: response.status };
+}
+
+/**
+ * Fetches public LeetCode profile, solved-problem breakdown, contest ranking,
+ * and recent accepted submissions in a single GraphQL request.
+ */
+export async function fetchLeetCodeProfile(
+  username: string,
+  options: LeetCodeRequestOptions = {},
+): Promise<RawLeetCodeProfileResponse> {
+  const trimmed = username.trim();
+  if (!trimmed) {
+    throw new LeetCodeApiError('LeetCode username is required.', 'invalid_username');
+  }
+
+  const recentLimit = options.recentLimit ?? DEFAULT_RECENT_LIMIT;
+  const { envelope: body, httpStatus } = await requestLeetCodeGraphQL<RawLeetCodeProfileResponse>(
+    USER_PROFILE_QUERY,
+    { username: trimmed, limit: recentLimit },
+    options,
+  );
+
   if (Array.isArray(body.errors) && body.errors.length > 0 && !body.data?.matchedUser) {
     const firstMsg = body.errors[0]?.message ?? 'LeetCode query failed.';
     if (/not exist|not found/i.test(firstMsg)) {
-      throw new LeetCodeApiError(firstMsg, 'invalid_username', { httpStatus: response.status });
+      throw new LeetCodeApiError(firstMsg, 'invalid_username', { httpStatus });
     }
-    throw new LeetCodeApiError(firstMsg, 'api_error', { httpStatus: response.status });
+    throw new LeetCodeApiError(firstMsg, 'api_error', { httpStatus });
   }
 
   if (!body.data || body.data.matchedUser === null || body.data.matchedUser === undefined) {
     throw new LeetCodeApiError(`LeetCode user "${trimmed}" was not found.`, 'invalid_username', {
-      httpStatus: response.status,
+      httpStatus,
     });
   }
 
   if (typeof body.data.matchedUser.username !== 'string' || !body.data.matchedUser.username) {
     throw new LeetCodeApiError('Received a malformed user profile from LeetCode.', 'malformed', {
-      httpStatus: response.status,
+      httpStatus,
     });
   }
 

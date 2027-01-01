@@ -39,6 +39,12 @@ export function isNetworkError(error: unknown): boolean {
   if (error instanceof TypeError) {
     return true;
   }
+  // A numeric HTTP status means the server answered (e.g. 504), so it is a
+  // server-side failure, not an offline one — never queue the write for it.
+  const status = (error as { status?: unknown } | null)?.status;
+  if (typeof status === 'number' && status > 0) {
+    return false;
+  }
   const message = error instanceof Error ? error.message : String(error);
   const lower = message.toLowerCase();
   return NETWORK_PATTERNS.some((pattern) => lower.includes(pattern));

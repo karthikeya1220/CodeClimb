@@ -43,18 +43,19 @@ export async function addChecklistTask(
   userId: string,
   dateKey: string,
   title: string,
+  createdAt?: string,
 ): Promise<ChecklistItem> {
   const cleaned = title.trim();
   if (!cleaned) {
     throw new Error('Task title cannot be empty.');
   }
-  const createdAt = new Date().toISOString();
+  const stampedAt = createdAt ?? new Date().toISOString();
   const result = await db.runAsync(
     'INSERT INTO daily_checklist (user_id, date_key, title, done, created_at) VALUES (?, ?, ?, 0, ?)',
     userId,
     dateKey,
     cleaned,
-    createdAt,
+    stampedAt,
   );
   return {
     id: result.lastInsertRowId,
@@ -62,7 +63,7 @@ export async function addChecklistTask(
     dateKey,
     title: cleaned,
     done: false,
-    createdAt,
+    createdAt: stampedAt,
   };
 }
 

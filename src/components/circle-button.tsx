@@ -41,6 +41,7 @@ export function CircleButton({
       onPress={onPress}
       disabled={disabled}
       pressedScale={0.93}
+      hitSlop={size < 44 ? Math.ceil((44 - size) / 2) : undefined}
       accessibilityRole="button"
       accessibilityLabel={accessibilityLabel}
       accessibilityState={{ disabled: Boolean(disabled) }}

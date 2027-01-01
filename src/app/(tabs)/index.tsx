@@ -8,6 +8,7 @@ import {
   CheckCircle2,
   ChevronRight,
   ExternalLink,
+  NotebookPen,
   Plus,
   RefreshCw,
   RotateCcw,
@@ -52,11 +53,17 @@ import {
   type ChecklistItem,
 } from '@/db/checklist';
 import { useTheme } from '@/hooks/use-theme';
+import { useDailyRecommendations } from '@/hooks/use-daily-recommendations';
+import { loadUpsolveItems } from '@/db/upsolve';
 import { classifyContestPhase, formatCountdown } from '@/platforms/contests/normalize';
 import { computeReminderTimeUtc, makeContestKey } from '@/platforms/contests/reminders';
 import { syncSmartDailyReminder } from '@/platforms/contests/smart-reminders';
+import {
+  dueCountForNextReminder,
+  syncDueReviewReminder,
+} from '@/platforms/reviews/review-reminders';
 import { buildLeetCodeHomeSummary, buildLeetCodeProblemUrl } from '@/platforms/summary';
-import { buildDailyRecommendations } from '@/recommendations/engine';
+import { pickRevisionCandidate } from '@/recommendations/engine';
 import { useAuthStore } from '@/store/auth';
 import { useContestsStore } from '@/store/contests';
 import { useDataStore } from '@/store/data';
@@ -201,17 +208,7 @@ export default function HomeScreen() {
     [accounts, lcSnapshot, lcFromCache, lcError],
   );
 
-  const daily = useMemo(
-    () =>
-      buildDailyRecommendations({
-        leetcode: lcSnapshot,
-        upcomingContests,
-        dailyGoal,
-        dismissedIds: [],
-        nowMs,
-      }),
-    [lcSnapshot, upcomingContests, dailyGoal, nowMs],
-  );
+  const { daily, dismissedIds, dismiss } = useDailyRecommendations(nowMs);
 
   const progress = useMemo(
     () => computeLeetCodeProgress({ leetcode: lcSnapshot, nowMs }),
@@ -304,14 +301,35 @@ export default function HomeScreen() {
     });
   }, [smartReminderEnabled, goalMet, dailyGoal]);
 
-  // Pinned revision nudge: oldest accepted problem from the synced feed.
-  const revisionCandidate = useMemo(() => {
-    if (!lcSnapshot || lcSnapshot.recentAccepted.length === 0) return null;
-    const sorted = [...lcSnapshot.recentAccepted].sort(
-      (a, b) => Date.parse(a.submittedAt) - Date.parse(b.submittedAt),
-    );
-    return sorted[0];
-  }, [lcSnapshot]);
+  // Remind when SM-2 reviews are due today.
+  useEffect(() => {
+    if (!authUser) return;
+    let cancelled = false;
+    const run = async () => {
+      try {
+        const items = await loadUpsolveItems(db, authUser.id);
+        if (cancelled) return;
+        // Count what will be due at the next morning fire, not merely now.
+        const due = dueCountForNextReminder(items);
+        await syncDueReviewReminder({ dueCount: due, enabled: smartReminderEnabled });
+      } catch {
+        // Reminder scheduling is best-effort.
+      }
+    };
+    void run();
+    return () => {
+      cancelled = true;
+    };
+  }, [db, authUser, todayKey, smartReminderEnabled]);
+
+  // Pinned revision nudge: the SAME pick, rule (≥7 days) and id the daily
+  // engine uses, so a dismissal here and in Today stay in sync.
+  const revisionCandidate = useMemo(
+    () => (lcSnapshot ? pickRevisionCandidate(lcSnapshot.recentAccepted, nowMs) : null),
+    [lcSnapshot, nowMs],
+  );
+  const revisionId = revisionCandidate ? `lc-rev-${revisionCandidate.titleSlug}` : null;
+  const revisionDismissed = revisionId !== null && dismissedIds.includes(revisionId);
 
   const handleSync = useCallback(async () => {
     setNowMs(Date.now());
@@ -676,10 +694,27 @@ export default function HomeScreen() {
                   : 'Recommendations stay grounded in your synced LeetCode history.'}
               </ThemedText>
             </View>
+            {nextRecommendation && nextRecommendation.category !== 'contest_prep' ? (
+              <Pressable
+                onPress={() => {
+                  hapticTick();
+                  router.push({
+                    pathname: '/problem',
+                    params: { title: nextRecommendation.title },
+                  });
+                }}
+                hitSlop={10}
+                accessibilityRole="button"
+                accessibilityLabel={`Open workspace for ${nextRecommendation.title}`}
+                style={({ pressed }) => [styles.dismissTarget, pressed && styles.pressed]}
+              >
+                <NotebookPen size={15} color={theme.muted} strokeWidth={1.75} />
+              </Pressable>
+            ) : null}
             <ArrowRight size={16} color={theme.strong} strokeWidth={1.75} />
           </Pressable>
 
-          {revisionCandidate ? (
+          {revisionCandidate && revisionId && !revisionDismissed ? (
             <>
               <Divider />
               <Pressable
@@ -703,7 +738,33 @@ export default function HomeScreen() {
                     Accepted {formatShortTime(revisionCandidate.submittedAt)} · re-solve from memory
                   </ThemedText>
                 </View>
-                <ChevronRight size={15} color={theme.muted} strokeWidth={1.75} />
+                <Pressable
+                  onPress={() => {
+                    hapticTick();
+                    router.push({
+                      pathname: '/problem',
+                      params: { title: revisionCandidate.title },
+                    });
+                  }}
+                  hitSlop={10}
+                  accessibilityRole="button"
+                  accessibilityLabel={`Open workspace for ${revisionCandidate.title}`}
+                  style={({ pressed }) => [styles.dismissTarget, pressed && styles.pressed]}
+                >
+                  <NotebookPen size={15} color={theme.muted} strokeWidth={1.75} />
+                </Pressable>
+                <Pressable
+                  onPress={() => {
+                    hapticTick();
+                    void dismiss(revisionId);
+                  }}
+                  hitSlop={10}
+                  accessibilityRole="button"
+                  accessibilityLabel="Dismiss revision suggestion"
+                  style={({ pressed }) => [styles.dismissTarget, pressed && styles.pressed]}
+                >
+                  <X size={15} color={theme.muted} strokeWidth={1.75} />
+                </Pressable>
               </Pressable>
             </>
           ) : null}
@@ -1130,6 +1191,10 @@ const styles = StyleSheet.create({
     gap: 12,
     paddingHorizontal: 16,
     paddingVertical: 14,
+  },
+  dismissTarget: {
+    paddingHorizontal: 4,
+    paddingVertical: 2,
   },
   nextText: {
     flex: 1,

@@ -9,11 +9,13 @@ export interface UpsolveItem {
   title: string;
   difficulty: Difficulty;
   note: string | null;
+  /** Optional pattern/skill tag used for per-topic decks. */
+  topic: string | null;
   /** Local date key `YYYY-MM-DD`. */
   dueDate: string;
-  reviewRound: number;
   easeFactor: number;
   intervalDays: number;
+  /** Single SM-2 counter; replaces the legacy `review_round`. */
   repetitions: number;
   lastReviewedAt: string | null;
   done: boolean;
@@ -26,8 +28,8 @@ interface UpsolveRow {
   title: string;
   difficulty: string;
   note: string | null;
+  topic?: string | null;
   due_date: string;
-  review_round: number;
   ease_factor?: number;
   interval_days?: number;
   repetitions?: number;
@@ -47,8 +49,8 @@ export async function loadUpsolveItems(db: AppDatabase, userId: string): Promise
     title: row.title,
     difficulty: (row.difficulty as Difficulty) || 'medium',
     note: row.note,
+    topic: row.topic?.trim() ? row.topic.trim() : null,
     dueDate: row.due_date,
-    reviewRound: row.review_round,
     easeFactor: typeof row.ease_factor === 'number' ? row.ease_factor : 2.5,
     intervalDays: typeof row.interval_days === 'number' ? row.interval_days : 1,
     repetitions: typeof row.repetitions === 'number' ? row.repetitions : 0,
@@ -65,6 +67,7 @@ export async function addUpsolveItem(
     title: string;
     difficulty: Difficulty;
     note?: string;
+    topic?: string;
     dueInDays?: number;
   },
   nowMs = Date.now(),
@@ -74,16 +77,18 @@ export async function addUpsolveItem(
     throw new Error('Problem title cannot be empty.');
   }
   const note = input.note?.trim() ? input.note.trim() : null;
+  const topic = input.topic?.trim() ? input.topic.trim() : null;
   const dueMs = nowMs + Math.max(0, input.dueInDays ?? 0) * 86_400_000;
   const dueDate = toLocalDateKey(dueMs);
   const createdAt = new Date(nowMs).toISOString();
 
   const res = await db.runAsync(
-    'INSERT INTO upsolve_items (user_id, title, difficulty, note, due_date, review_round, done, created_at) VALUES (?, ?, ?, ?, ?, 1, 0, ?)',
+    'INSERT INTO upsolve_items (user_id, title, difficulty, note, topic, due_date, done, created_at) VALUES (?, ?, ?, ?, ?, ?, 0, ?)',
     userId,
     title,
     input.difficulty,
     note,
+    topic,
     dueDate,
     createdAt,
   );
@@ -94,8 +99,8 @@ export async function addUpsolveItem(
     title,
     difficulty: input.difficulty,
     note,
+    topic,
     dueDate,
-    reviewRound: 1,
     easeFactor: 2.5,
     intervalDays: 1,
     repetitions: 0,
@@ -138,12 +143,10 @@ export async function reviewUpsolveItem(
     quality,
     nowMs,
   );
-  const nextRound = item.reviewRound + 1;
 
   await db.runAsync(
-    'UPDATE upsolve_items SET due_date = ?, review_round = ?, ease_factor = ?, interval_days = ?, repetitions = ?, last_reviewed_at = ?, done = 0 WHERE id = ? AND user_id = ?',
+    'UPDATE upsolve_items SET due_date = ?, ease_factor = ?, interval_days = ?, repetitions = ?, last_reviewed_at = ?, done = 0 WHERE id = ? AND user_id = ?',
     next.dueDate,
-    nextRound,
     next.easeFactor,
     next.intervalDays,
     next.repetitions,
@@ -155,7 +158,6 @@ export async function reviewUpsolveItem(
   return {
     ...item,
     dueDate: next.dueDate,
-    reviewRound: nextRound,
     easeFactor: next.easeFactor,
     intervalDays: next.intervalDays,
     repetitions: next.repetitions,
@@ -164,22 +166,58 @@ export async function reviewUpsolveItem(
   };
 }
 
-/** Snoozes an upsolve item by `days` (default +1d). */
+/**
+ * Snoozes an upsolve item by `days` (default +1d).
+ *
+ * Snoozing is NOT a free pass: it counts as a lapse in SM-2 (quality 2), so
+ * ease drops and the repetition streak resets. Only the next due date is
+ * extended by the requested number of days.
+ */
+/**
+ * Snooze = "recall was shaky, come back sooner": it applies a grade-2 SM-2
+ * lapse and re-dates the item. `last_reviewed_at` written here is STATE for
+ * the scheduler/forecast, not a review history — there is intentionally no
+ * per-review log table (documented choice; see review-forecast.ts).
+ */
 export async function snoozeUpsolveItem(
   db: AppDatabase,
   userId: string,
   item: UpsolveItem,
   days = 1,
   nowMs = Date.now(),
-): Promise<string> {
-  const dueDate = toLocalDateKey(nowMs + Math.max(1, days) * 86_400_000);
+): Promise<UpsolveItem> {
+  const delayDays = Math.max(1, Math.round(days));
+  const lapse = computeSm2(
+    {
+      easeFactor: item.easeFactor,
+      intervalDays: item.intervalDays,
+      repetitions: item.repetitions,
+    },
+    2,
+    nowMs,
+  );
+  const dueDate = toLocalDateKey(nowMs + delayDays * 86_400_000);
+
   await db.runAsync(
-    'UPDATE upsolve_items SET due_date = ?, done = 0 WHERE id = ? AND user_id = ?',
+    'UPDATE upsolve_items SET due_date = ?, ease_factor = ?, interval_days = ?, repetitions = ?, last_reviewed_at = ?, done = 0 WHERE id = ? AND user_id = ?',
     dueDate,
+    lapse.easeFactor,
+    delayDays,
+    lapse.repetitions,
+    lapse.lastReviewedAt,
     item.id,
     userId,
   );
-  return dueDate;
+
+  return {
+    ...item,
+    dueDate,
+    easeFactor: lapse.easeFactor,
+    intervalDays: delayDays,
+    repetitions: lapse.repetitions,
+    lastReviewedAt: lapse.lastReviewedAt,
+    done: false,
+  };
 }
 
 export async function deleteUpsolveItem(

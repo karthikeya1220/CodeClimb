@@ -16,7 +16,15 @@ set -euo pipefail
 cd "$(dirname "$0")"
 
 DB="${CODECLIMB_TEST_DB:-codeclimb_rls_test}"
-MIGRATION="../migrations/20261230000001_codeclimb_core.sql"
+# Applied in order — the security-hardening migration must run too, or its
+# pinned search_path, EXECUTE revocation and (select auth.uid()) policies
+# would have no regression net.
+MIGRATIONS=(
+  "../migrations/20261230000001_codeclimb_core.sql"
+  "../migrations/20261230000002_security_hardening.sql"
+  "../migrations/20261230000003_account_deletion.sql"
+  "../migrations/20270101000001_feature_data_backup.sql"
+)
 HOST="${PSQL_HOST:-/tmp}"
 PORT="${PSQL_PORT:-5432}"
 PSQL_USER_OPT=()
@@ -34,8 +42,10 @@ createdb -h "$HOST" -p "$PORT" ${PSQL_USER_OPT[@]+"${PSQL_USER_OPT[@]}"} "$DB"
 echo "== applying local Supabase shim (no-op on a real project)"
 "${PSQL[@]}" -v ON_ERROR_STOP=1 -f local-shim.sql
 
-echo "== applying migration: $MIGRATION"
-"${PSQL[@]}" -v ON_ERROR_STOP=1 -f "$MIGRATION"
+for MIGRATION in "${MIGRATIONS[@]}"; do
+  echo "== applying migration: $MIGRATION"
+  "${PSQL[@]}" -v ON_ERROR_STOP=1 -f "$MIGRATION"
+done
 
 echo "== running RLS isolation tests"
 LOG="$(mktemp "${TMPDIR:-/tmp}/codeclimb-rls.XXXXXX")"
@@ -67,8 +77,8 @@ echo "== assertions"
 expect_value T1_profiles_exists 1
 expect_value T2_platform_accounts_exists 1
 expect_value T3_user_goals_exists 1
-expect_value T4_rls_enabled_tables 3
-expect_value T5_policy_count 12
+expect_value T4_rls_enabled_tables 13
+expect_value T5_policy_count 22
 expect_value T6_triggers 5
 expect_value T7_indexes 2
 expect_value T8_unique_account_per_platform 1
@@ -108,19 +118,48 @@ expect_value F1_anon_profiles 0
 expect_value F2_anon_accounts 0
 expect_value F3_anon_goals 0
 
+# anon role: zero privileges on backup tables, no EXECUTE on the RPC
+expect_error 'permission denied for table upsolve_items' 1
+expect_error 'permission denied for function delete_own_account' 1
+
+# Backup tables: owner-only behavioural proof
+expect_value K4_bob_seed_visible_to_bob 1
+expect_value K1_own_backup_row_visible 1
+expect_error 'violates row-level security policy for table "?upsolve_items' 1
+expect_value K2_cross_user_backup_delete_rows 0
+expect_value K3_own_preflight_row 1
+
 # Cascade delete
 expect_value G1_cascade_profile_removed 0
 expect_value G2_cascade_accounts_removed 0
 expect_value G3_cascade_goals_removed 0
 expect_value G4_bob_data_survives 1
+expect_value G5_cascade_upsolve_removed 0
+expect_value G6_cascade_preflight_removed 0
+expect_value G7_cascade_settings_removed 0
+expect_value G8_cascade_backup_meta_removed 0
 
-# No unexpected statement failures (only the 4 we deliberately triggered).
-# psql prefixes errors with the file/line, so match anywhere in the line.
+# Self-service account deletion (delete_own_account RPC)
+expect_error 'not authenticated' 1
+expect_error 'recent sign-in required' 1
+expect_value H0_account_survives_stale_session 1
+expect_value H1_delete_own_account_ran 1
+expect_value H2_deleted_auth_user_removed 0
+expect_value H3_deleted_profile_removed 0
+expect_value H4_deleted_accounts_removed 0
+expect_value H5_deleted_goals_removed 0
+expect_value H6_deleted_backup_rows_removed 0
+
+# No unexpected statement failures (only the ones we deliberately triggered:
+# 6 cross-user RLS insert denials, 2 verification-guard denials, 1 duplicate
+# key, 1 claim-less delete_own_account denial, 1 stale-session deletion
+# denial, 1 anon table read, 1 anon RPC execute). psql prefixes errors with
+# the file/line, so match anywhere in the line.
 ERRORS="$(grep -c -E 'ERROR:' "$LOG" || true)"
-if [ "$ERRORS" -eq 4 ]; then
-  pass "unexpected_error_count" "4 (expected)"
+if [ "$ERRORS" -eq 13 ]; then
+  pass "unexpected_error_count" "13 (expected)"
 else
-  fail "unexpected_error_count" "got $ERRORS, want exactly 4"
+  fail "unexpected_error_count" "got $ERRORS, want exactly 13"
 fi
 
 echo

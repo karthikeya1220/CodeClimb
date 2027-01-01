@@ -14,7 +14,7 @@ export type AppDatabase = Pick<
   'runAsync' | 'getFirstAsync' | 'getAllAsync' | 'withTransactionAsync'
 >;
 
-const DATABASE_VERSION = 12;
+const DATABASE_VERSION = 17;
 
 /**
  * Runs before `SQLiteProvider` renders the app. Bump `DATABASE_VERSION` and add
@@ -240,5 +240,86 @@ export async function migrateDatabase(db: SQLite.SQLiteDatabase): Promise<void> 
     `);
   }
 
+  if (current <= 12) {
+    // v13: Cached public LeetCode problem catalog + locally recorded solved problems.
+    await db.execAsync(`
+      CREATE TABLE IF NOT EXISTS problem_catalog (
+        slug TEXT PRIMARY KEY NOT NULL,
+        title TEXT NOT NULL,
+        difficulty TEXT NOT NULL CHECK (difficulty IN ('easy', 'medium', 'hard')),
+        acceptance INTEGER NOT NULL,
+        topics TEXT NOT NULL,
+        position INTEGER NOT NULL,
+        fetched_at TEXT NOT NULL
+      );
+      CREATE INDEX IF NOT EXISTS problem_catalog_position_idx
+        ON problem_catalog (position);
+      CREATE TABLE IF NOT EXISTS solved_problems (
+        user_id TEXT NOT NULL,
+        slug TEXT NOT NULL,
+        title TEXT NOT NULL,
+        solved_at TEXT NOT NULL,
+        PRIMARY KEY (user_id, slug)
+      );
+    `);
+  }
+
+  if (current <= 13) {
+    // v14: retry backoff metadata on pending offline writes.
+    await db.execAsync(`
+      ALTER TABLE pending_ops ADD COLUMN attempts INTEGER NOT NULL DEFAULT 0;
+      ALTER TABLE pending_ops ADD COLUMN next_attempt_at TEXT;
+    `);
+  }
+
+  if (current <= 14) {
+    // v15: one SM-2 counter (drop legacy review_round) + per-topic decks.
+    await db.execAsync(`
+      ALTER TABLE upsolve_items DROP COLUMN review_round;
+      ALTER TABLE upsolve_items ADD COLUMN topic TEXT;
+    `);
+  }
+
+  if (current <= 15) {
+    // v16: per-problem notes + attempt laps stored with focus sessions.
+    await db.execAsync(`
+      CREATE TABLE IF NOT EXISTS problem_notes (
+        user_id TEXT NOT NULL,
+        problem_key TEXT NOT NULL,
+        title TEXT NOT NULL,
+        note TEXT NOT NULL,
+        updated_at TEXT NOT NULL,
+        PRIMARY KEY (user_id, problem_key)
+      );
+      ALTER TABLE focus_sessions ADD COLUMN laps_json TEXT;
+    `);
+  }
+
+  if (current <= 16) {
+    // v17: premium flag on the cached catalog (isPaidOnly from GraphQL).
+    await db.execAsync(`
+      ALTER TABLE problem_catalog ADD COLUMN is_paid_only INTEGER NOT NULL DEFAULT 0;
+    `);
+  }
+
   await db.execAsync(`PRAGMA user_version = ${DATABASE_VERSION}`);
+}
+
+const DAY_MS = 86_400_000;
+
+/**
+ * Keeps unbounded local history tables small. Called once per launch from the
+ * root shell; failures are non-fatal because history is recoverable.
+ */
+export async function pruneLocalHistory(db: AppDatabase, nowMs = Date.now()): Promise<void> {
+  const isoBefore = (days: number) => new Date(nowMs - days * DAY_MS).toISOString();
+  // `daily_checklist.date_key` holds LOCAL date keys (see toLocalDateKey), so
+  // slicing a UTC ISO string would shift the cutoff by a day in non-UTC zones.
+  const cutoff = new Date(nowMs - 60 * DAY_MS);
+  const dateKeyBefore = `${cutoff.getFullYear()}-${String(cutoff.getMonth() + 1).padStart(2, '0')}-${String(cutoff.getDate()).padStart(2, '0')}`;
+  await db.runAsync('DELETE FROM focus_sessions WHERE created_at < ?', isoBefore(180));
+  await db.runAsync('DELETE FROM daily_checklist WHERE date_key < ?', dateKeyBefore);
+  await db.runAsync('DELETE FROM contest_preflight WHERE updated_at < ?', isoBefore(30));
+  await db.runAsync('DELETE FROM leetcode_cache WHERE last_synced_at < ?', isoBefore(90));
+  await db.runAsync('DELETE FROM contest_cache WHERE fetched_at < ?', isoBefore(30));
 }

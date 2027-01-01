@@ -116,4 +116,88 @@ describe('deterministic LeetCode practice recommendations', () => {
     expect(ids).toContain('prep-leetcode-weekly-contest-500');
     expect(ids).toContain('consistency-gap');
   });
+
+  it('mixes due SM-2 review items into Today and skips future or done items', () => {
+    const now = new Date(NOW_MS);
+    const todayKey = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
+    const result = buildDailyRecommendations({
+      leetcode: makeLcSnapshot(),
+      upcomingContests: [],
+      dailyGoal: 5,
+      nowMs: NOW_MS,
+      reviewItems: [
+        { id: 2, title: 'Two Sum', dueDate: todayKey, topic: 'Array', done: false },
+        { id: 3, title: 'Valid Anagram', dueDate: '2999-01-01', topic: null, done: false },
+        { id: 4, title: 'Old Due Item', dueDate: '2026-12-01', topic: 'Graphs', done: true },
+      ],
+    });
+
+    const ids = result.recommendations.map((r) => r.id);
+    expect(ids).toContain('sr-due-2');
+    expect(ids).not.toContain('sr-due-3');
+    expect(ids).not.toContain('sr-due-4');
+
+    const due = result.recommendations.find((r) => r.id === 'sr-due-2')!;
+    expect(due.category).toBe('revision');
+    expect(due.confidence).toBe('evidence');
+    expect(due.problemUrl).toBeNull();
+    expect(due.explanation).toContain('Array');
+  });
+
+  it('picks an unsolved problem from the weakest solved catalog topic', () => {
+    const catalog = [
+      {
+        id: 'two-sum',
+        title: 'Two Sum',
+        difficulty: 'easy' as const,
+        topics: ['Array', 'Hash Table'],
+      },
+      {
+        id: 'valid-palindrome',
+        title: 'Valid Palindrome',
+        difficulty: 'easy' as const,
+        topics: ['String', 'Two Pointers'],
+      },
+      {
+        id: '3sum',
+        title: '3Sum',
+        difficulty: 'medium' as const,
+        topics: ['Array', 'Two Pointers'],
+      },
+      {
+        id: 'trapping-rain-water',
+        title: 'Trapping Rain Water',
+        difficulty: 'hard' as const,
+        topics: ['Array', 'Two Pointers'],
+      },
+    ];
+
+    const result = buildDailyRecommendations({
+      leetcode: makeLcSnapshot(),
+      upcomingContests: [],
+      dailyGoal: 5,
+      nowMs: NOW_MS,
+      catalogProblems: catalog,
+      solvedSlugs: ['two-sum', 'valid-palindrome'],
+    });
+
+    const weak = result.recommendations.find((r) => r.id.startsWith('lc-weak-'))!;
+    expect(weak).toBeDefined();
+    expect(weak.id).toBe('lc-weak-array-3sum');
+    expect(weak.confidence).toBe('evidence');
+    expect(weak.problemUrl).toBe('https://leetcode.com/problems/3sum/');
+    expect(weak.explanation).toContain('1 of 3 Array');
+
+    const dismissed = buildDailyRecommendations({
+      leetcode: makeLcSnapshot(),
+      upcomingContests: [],
+      dailyGoal: 5,
+      nowMs: NOW_MS,
+      catalogProblems: catalog,
+      solvedSlugs: ['two-sum', 'valid-palindrome'],
+      dismissedIds: ['lc-weak-array-3sum'],
+    });
+    const nextWeak = dismissed.recommendations.find((r) => r.id.startsWith('lc-weak-'))!;
+    expect(nextWeak.id).toBe('lc-weak-array-trapping-rain-water');
+  });
 });

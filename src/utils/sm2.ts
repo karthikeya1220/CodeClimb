@@ -3,11 +3,12 @@ import { toLocalDateKey } from '@/analytics/engine';
 /**
  * SM-2 spaced-repetition recall ratings:
  * - `0` (Again): forgot completely — reset repetitions, review tomorrow.
+ * - `2` (Snoozed): skipped a due review — counts as a lapse, not a free pass.
  * - `3` (Hard): recalled with serious effort — short interval bump.
  * - `4` (Good): recalled cleanly — standard interval progression.
  * - `5` (Easy): effortless recall — boosted interval & ease factor.
  */
-export type Sm2Quality = 0 | 3 | 4 | 5;
+export type Sm2Quality = 0 | 2 | 3 | 4 | 5;
 
 export interface Sm2State {
   easeFactor: number;

@@ -1,17 +1,15 @@
-import type { SQLiteDatabase } from 'expo-sqlite';
-
+import type { AppDatabase } from '@/db';
 import type { AppSettings, ThemePreference } from '@/types';
 
 /**
  * Defaults used on first launch and for any key that fails to read back.
- * `themePreference: 'light'` makes the app light-first regardless of the OS;
- * users can still pick Dark (plus OLED Midnight) or follow the system in Profile.
+ * `themePreference: 'system'` follows the OS setting; users can still pin
+ * Dark (plus OLED Midnight) or Light in Profile.
  */
 export const DEFAULT_SETTINGS: AppSettings = {
-  themePreference: 'light',
+  themePreference: 'system',
   oledMode: false,
   dailyGoal: 3,
-  remindUpsolve: true,
   smartReminderEnabled: false,
   restDay: null,
 };
@@ -19,7 +17,7 @@ export const DEFAULT_SETTINGS: AppSettings = {
 type SettingKey = keyof AppSettings;
 
 /** Reads every stored setting, falling back to `DEFAULT_SETTINGS` per key. */
-export async function loadSettings(db: SQLiteDatabase): Promise<AppSettings> {
+export async function loadSettings(db: AppDatabase): Promise<AppSettings> {
   const rows = await db.getAllAsync<{ key: string; value: string }>(
     'SELECT key, value FROM settings',
   );
@@ -28,7 +26,6 @@ export async function loadSettings(db: SQLiteDatabase): Promise<AppSettings> {
   const rawTheme = stored.get('themePreference');
   const rawOled = stored.get('oledMode');
   const rawGoal = stored.get('dailyGoal');
-  const rawRemind = stored.get('remindUpsolve');
   const rawSmart = stored.get('smartReminderEnabled');
   const rawRest = stored.get('restDay');
 
@@ -42,7 +39,6 @@ export async function loadSettings(db: SQLiteDatabase): Promise<AppSettings> {
       Number.isFinite(parsedGoal) && parsedGoal >= 1 && parsedGoal <= 20
         ? Math.round(parsedGoal)
         : DEFAULT_SETTINGS.dailyGoal,
-    remindUpsolve: rawRemind === undefined ? DEFAULT_SETTINGS.remindUpsolve : rawRemind === 'true',
     smartReminderEnabled:
       rawSmart === undefined ? DEFAULT_SETTINGS.smartReminderEnabled : rawSmart === 'true',
     restDay:
@@ -53,7 +49,7 @@ export async function loadSettings(db: SQLiteDatabase): Promise<AppSettings> {
 }
 
 /** Persists a partial settings patch; existing keys are overwritten. */
-export async function saveSettings(db: SQLiteDatabase, patch: Partial<AppSettings>): Promise<void> {
+export async function saveSettings(db: AppDatabase, patch: Partial<AppSettings>): Promise<void> {
   const entries = Object.entries(patch) as [SettingKey, AppSettings[SettingKey]][];
   if (entries.length === 0) {
     return;

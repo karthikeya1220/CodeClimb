@@ -23,6 +23,12 @@ export interface Remote {
   signIn(email: string, password: string): Promise<AuthUser>;
   signOut(): Promise<void>;
   resetPassword(email: string): Promise<void>;
+  /** Re-authenticates with the current password, then sets a new password. */
+  changePassword(currentPassword: string, newPassword: string): Promise<void>;
+  /** Re-authenticates, then asks Supabase to send email-change confirmations. */
+  changeEmail(currentPassword: string, newEmail: string): Promise<void>;
+  /** Re-authenticates, then permanently deletes the user's own account. */
+  deleteUserAccount(currentPassword: string): Promise<void>;
   getSessionUser(): Promise<AuthUser | null>;
   onAuthChange(handler: (user: AuthUser | null) => void): () => void;
 
@@ -71,6 +77,9 @@ export function withErrorMapping(remote: Remote): Remote {
     signIn: wrap(remote.signIn, 'Could not sign in.'),
     signOut: wrap(remote.signOut, 'Could not sign out.'),
     resetPassword: wrap(remote.resetPassword, 'Could not send the reset email.'),
+    changePassword: wrap(remote.changePassword, 'Could not change your password.'),
+    changeEmail: wrap(remote.changeEmail, 'Could not change the email.'),
+    deleteUserAccount: wrap(remote.deleteUserAccount, 'Could not delete the account.'),
     getSessionUser: wrap(remote.getSessionUser, 'Could not restore the session.'),
     onAuthChange: (handler) => remote.onAuthChange(handler),
     fetchProfile: wrap(remote.fetchProfile, 'Could not load the profile.'),

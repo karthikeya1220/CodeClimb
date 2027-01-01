@@ -21,6 +21,20 @@ const ALL_CONTESTS_QUERY = `
   }
 `;
 
+/**
+ * Typed contest-fetch failure. The store classifies by `kind` instead of
+ * regexing human-readable copy, so rewording an error message can never
+ * silently change behavior.
+ */
+export class ContestFetchError extends Error {
+  readonly kind: 'timeout' | 'malformed' | 'error';
+  constructor(message: string, kind: 'timeout' | 'malformed' | 'error') {
+    super(message);
+    this.name = 'ContestFetchError';
+    this.kind = kind;
+  }
+}
+
 export function normalizeLeetCodeContests(
   rows: RawLeetCodeContest[],
   fetchedAt = new Date().toISOString(),
@@ -69,8 +83,9 @@ export async function fetchLeetCodeContests(
   const fetchImpl = options.fetchImpl ?? fetch;
   // Avoid firing doomed CORS preflight requests in browsers (Android/iOS work directly).
   if (Platform.OS === 'web' && !options.fetchImpl) {
-    throw new Error(
+    throw new ContestFetchError(
       'LeetCode blocks browser requests (CORS). Open CodeClimb on Android or iOS to load LeetCode contests.',
+      'error',
     );
   }
   const timeoutMs = options.timeoutMs ?? DEFAULT_LEETCODE_TIMEOUT_MS;
@@ -90,20 +105,21 @@ export async function fetchLeetCodeContests(
     });
   } catch (cause) {
     if (cause instanceof Error && cause.name === 'AbortError') {
-      throw new Error('LeetCode contests request timed out.');
+      throw new ContestFetchError('LeetCode contests request timed out.', 'timeout');
     }
     if (Platform.OS === 'web') {
-      throw new Error(
+      throw new ContestFetchError(
         'LeetCode blocks browser requests (CORS). Open CodeClimb on Android or iOS to load LeetCode contests.',
+        'error',
       );
     }
-    throw new Error('Could not reach LeetCode.');
+    throw new ContestFetchError('Could not reach LeetCode.', 'error');
   } finally {
     clearTimeout(timer);
   }
 
   if (!response.ok) {
-    throw new Error(`LeetCode returned HTTP ${response.status}.`);
+    throw new ContestFetchError(`LeetCode returned HTTP ${response.status}.`, 'error');
   }
 
   const body = (await response.json()) as {
@@ -112,7 +128,10 @@ export async function fetchLeetCodeContests(
   };
 
   if (!body?.data || !Array.isArray(body.data.allContests)) {
-    throw new Error(body?.errors?.[0]?.message ?? 'Malformed LeetCode contest response.');
+    throw new ContestFetchError(
+      body?.errors?.[0]?.message ?? 'Malformed LeetCode contest response.',
+      'malformed',
+    );
   }
 
   const fetchedAt = new Date().toISOString();

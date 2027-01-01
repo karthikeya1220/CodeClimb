@@ -3,7 +3,7 @@ import { create } from 'zustand';
 import type { AppDatabase } from '@/db';
 import { loadContestSnapshot, saveContestSnapshot } from '@/platforms/contests/cache';
 import type { ContestFetchStatus, ContestSnapshot } from '@/platforms/contests/types';
-import { fetchLeetCodeContests } from '@/platforms/leetcode/contests';
+import { ContestFetchError, fetchLeetCodeContests } from '@/platforms/leetcode/contests';
 import type { PlatformId } from '@/types';
 
 export interface PlatformContestState {
@@ -34,6 +34,11 @@ function emptySlice(): PlatformContestState {
 }
 
 export function classifyContestFetchError(cause: unknown): 'timeout' | 'malformed' | 'error' {
+  // Preferred path: structured kind from ContestFetchError.
+  if (cause instanceof ContestFetchError) {
+    return cause.kind;
+  }
+  // Fallback for foreign errors (kept loose; don't rely on exact copy).
   const message = cause instanceof Error ? cause.message : String(cause ?? '');
   if (/timed out|timeout|abort/i.test(message)) {
     return 'timeout';

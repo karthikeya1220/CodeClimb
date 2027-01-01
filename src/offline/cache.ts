@@ -73,10 +73,7 @@ export async function loadCachedGoals(db: AppDatabase, userId: string): Promise<
   return readCache<UserGoal[]>(db, userId, 'goals');
 }
 
-/**
- * Removes every cached row for a user (called on sign-out so a different
- * account on the same device never sees stale data).
- */
+/** Removes cached server rows for a user (sign-out cleanup). */
 export async function clearUserCache(db: AppDatabase, userId: string): Promise<void> {
   await db.runAsync('DELETE FROM server_cache WHERE user_id = ?', userId);
 }

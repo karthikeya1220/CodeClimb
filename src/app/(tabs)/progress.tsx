@@ -23,6 +23,7 @@ import { EmptyState } from '@/components/states';
 import { Card } from '@/components/surface';
 import { ThemedText } from '@/components/themed-text';
 import { Radius } from '@/constants/theme';
+import { loadUserDataExport } from '@/db/export';
 import { useTheme } from '@/hooks/use-theme';
 import { useAuthStore } from '@/store/auth';
 import { useDataStore } from '@/store/data';
@@ -119,26 +120,27 @@ export default function ProgressScreen() {
   }, [activity]);
 
   const handleExport = async () => {
-    const payload = {
-      exportedAt: new Date().toISOString(),
-      platform: 'leetcode',
-      current: lcSnapshot
-        ? {
-            username: lcSnapshot.username,
-            solved: lcSnapshot.solved,
-            contest: lcSnapshot.contest,
-            profileRanking: lcSnapshot.profileRanking,
-          }
-        : null,
-      snapshots: authUser ? snapshots : [],
-    };
     try {
+      const local = authUser ? await loadUserDataExport(db, authUser.id) : null;
+      const payload = {
+        ...local,
+        exportedAt: new Date().toISOString(),
+        platform: 'leetcode',
+        current: lcSnapshot
+          ? {
+              username: lcSnapshot.username,
+              solved: lcSnapshot.solved,
+              contest: lcSnapshot.contest,
+              profileRanking: lcSnapshot.profileRanking,
+            }
+          : null,
+      };
       await Share.share({
-        title: 'CodeClimb Progress Backup',
+        title: 'CodeClimb Data Export',
         message: JSON.stringify(payload, null, 2),
       });
     } catch {
-      // User dismissed share sheet.
+      // Share sheet dismissed or export failed; nothing to clean up.
     }
   };
 

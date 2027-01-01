@@ -203,7 +203,7 @@ Transparency matters more than hype:
 - **Unverified account ownership:** Looking up a public LeetCode username does **not** prove account ownership. Linked accounts stay labeled **`Ownership unverified`**.
 - **In-app account deletion is not implemented:** Users can sign out and disconnect their linked LeetCode username, but permanent in-app account deletion is not currently available.
 - **Android notifications in Expo Go:** Local notification channel creation hits an internal Expo Go NPE on Android SDK 58; `ensureChannel()` catches this non-fatally so reminders remain usable, and full channel behavior requires a development or release build.
-- **Curated local catalog:** The `Library` tab includes a clearly labeled local curated set that is not synced from LeetCode.
+- **Cached public catalog:** The `Library` tab lists LeetCode's public problem set, cached locally in SQLite and refreshed weekly. Solved marks are recorded locally from recent accepted submissions (LeetCode's public feed does not expose full history).
 - **Private links / failed attempts:** LeetCode's public feed does not expose private share links or full failed-attempt histories.
 
 <br />

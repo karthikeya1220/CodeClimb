@@ -49,6 +49,7 @@ export function SegmentedControl<T extends string>({
             }}
             pressedScale={0.96}
             containerStyle={styles.slot}
+            hitSlop={{ top: 4, bottom: 4 }}
             accessibilityRole="tab"
             accessibilityState={{ selected }}
             accessibilityLabel={option.label}

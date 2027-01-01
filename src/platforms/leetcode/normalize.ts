@@ -1,10 +1,74 @@
+import type { Difficulty, Problem } from '@/types';
 import type { RawLeetCodeDifficultyCount, RawLeetCodeProfileResponse } from './api';
+import type { RawCatalogQuestion } from './catalog';
 import type {
+  LeetCodeContestHistoryEntry,
   LeetCodeContestStats,
   LeetCodeDifficultyCounts,
   LeetCodeRecentSubmission,
   LeetCodeSnapshot,
 } from './types';
+
+const SLUG_PATTERN = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
+const ESTIMATED_MINUTES: Record<Difficulty, number> = { easy: 15, medium: 25, hard: 40 };
+
+/** Heuristic solve-time estimate used when the catalog has no duration data. */
+export function estimateMinutesForDifficulty(difficulty: Difficulty): number {
+  return ESTIMATED_MINUTES[difficulty];
+}
+
+function normalizeDifficulty(raw: string | undefined): Difficulty | null {
+  switch ((raw ?? '').trim().toLowerCase()) {
+    case 'easy':
+      return 'easy';
+    case 'medium':
+      return 'medium';
+    case 'hard':
+      return 'hard';
+    default:
+      return null;
+  }
+}
+
+/**
+ * Converts raw LeetCode problem-list rows into app `Problem`s.
+ * Invalid rows (bad slug, missing title, unknown difficulty) are dropped.
+ */
+export function normalizeCatalogQuestions(rows: RawCatalogQuestion[]): Problem[] {
+  const problems: Problem[] = [];
+  for (const row of rows) {
+    if (!row || typeof row.title !== 'string' || !row.title.trim()) continue;
+    if (typeof row.titleSlug !== 'string' || !SLUG_PATTERN.test(row.titleSlug)) continue;
+    const difficulty = normalizeDifficulty(row.difficulty);
+    if (!difficulty) continue;
+
+    const topics = Array.isArray(row.topicTags)
+      ? [
+          ...new Set(
+            row.topicTags
+              .map((tag) => (typeof tag?.name === 'string' ? tag.name.trim() : ''))
+              .filter((name) => name.length > 0),
+          ),
+        ]
+      : [];
+
+    const rawRate = typeof row.acRate === 'number' && Number.isFinite(row.acRate) ? row.acRate : 0;
+    const acceptance = Math.min(100, Math.max(0, Math.round(rawRate)));
+
+    problems.push({
+      id: row.titleSlug,
+      title: row.title.trim(),
+      platform: 'leetcode',
+      difficulty,
+      topics,
+      acceptance,
+      estimatedMinutes: ESTIMATED_MINUTES[difficulty],
+      // Omitted for free problems so existing Problem comparisons stay stable.
+      ...(row.isPaidOnly === true ? { isPaidOnly: true } : {}),
+    });
+  }
+  return problems;
+}
 
 export function normalizeLeetCodeUsername(raw: string): string {
   return raw.trim().toLowerCase();
@@ -66,6 +130,54 @@ export function normalizeContestStats(
   };
 }
 
+const MAX_CONTEST_HISTORY = 50;
+
+/**
+ * Normalizes attended contest history, oldest contest first. Invalid rows and
+ * unattended contest entries are dropped; only the latest 50 are kept.
+ */
+export function normalizeContestHistory(
+  rows: RawLeetCodeProfileResponse['userContestRankingHistory'],
+): LeetCodeContestHistoryEntry[] {
+  if (!Array.isArray(rows)) return [];
+
+  const entries: LeetCodeContestHistoryEntry[] = [];
+  for (const row of rows) {
+    if (!row || row.attended !== true) continue;
+    const contest = row.contest;
+    if (
+      !contest ||
+      typeof contest.title !== 'string' ||
+      !contest.title.trim() ||
+      typeof contest.titleSlug !== 'string' ||
+      !SLUG_PATTERN.test(contest.titleSlug) ||
+      typeof contest.startTime !== 'number' ||
+      !Number.isFinite(contest.startTime) ||
+      contest.startTime <= 0 ||
+      typeof row.rating !== 'number' ||
+      !Number.isFinite(row.rating)
+    ) {
+      continue;
+    }
+    const intOrNull = (value: number | null | undefined) =>
+      typeof value === 'number' && Number.isFinite(value) ? Math.round(value) : null;
+
+    entries.push({
+      contestSlug: contest.titleSlug,
+      title: contest.title.trim(),
+      startAtUtc: new Date(contest.startTime * 1000).toISOString(),
+      rating: Math.round(row.rating),
+      ranking: intOrNull(row.ranking),
+      problemsSolved: intOrNull(row.problemsSolved),
+      totalProblems: intOrNull(row.totalProblems),
+      finishTimeSeconds: intOrNull(row.finishTimeInSeconds),
+    });
+  }
+
+  entries.sort((a, b) => Date.parse(a.startAtUtc) - Date.parse(b.startAtUtc));
+  return entries.slice(-MAX_CONTEST_HISTORY);
+}
+
 export function normalizeRecentAccepted(
   rows: RawLeetCodeProfileResponse['recentAcSubmissionList'],
 ): LeetCodeRecentSubmission[] {
@@ -124,6 +236,7 @@ export function buildLeetCodeSnapshot(params: {
     profileRanking,
     solved: normalizeDifficultyCounts(matched?.submitStatsGlobal?.acSubmissionNum),
     contest: normalizeContestStats(params.raw.userContestRanking),
+    contestHistory: normalizeContestHistory(params.raw.userContestRankingHistory),
     recentAccepted: normalizeRecentAccepted(params.raw.recentAcSubmissionList),
     profileFetchedAt: nowIso,
     lastSyncedAt: nowIso,
