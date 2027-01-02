@@ -16,6 +16,7 @@
 [![Android APK](https://img.shields.io/badge/Android-APK%20Download-3DDC84?style=for-the-badge&logo=android&logoColor=white)](https://github.com/karthikeya1220/CodeClimb/releases/download/v1.0.0/CodeClimb-v1.0.0.apk)
 [![Expo SDK 58](https://img.shields.io/badge/Expo-SDK%2058-000020?style=for-the-badge&logo=expo&logoColor=white)](https://expo.dev/)
 [![License: MIT](https://img.shields.io/badge/license-MIT-4B5563?style=for-the-badge)](LICENSE)
+[![First Timers Only](https://img.shields.io/badge/first--timers--only-friendly-1D76DB?style=for-the-badge&logo=github&logoColor=white)](https://www.firsttimersonly.com/)
 
 <br />
 
