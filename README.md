@@ -212,7 +212,7 @@ Transparency matters more than hype:
 ## Privacy & License
 
 - **Privacy:** Read [PRIVACY.md](PRIVACY.md) for a source-verified breakdown of local storage vs. Supabase-synced data and external LeetCode requests.
-- **Contributing:** Bug reports and pull requests are welcome on [GitHub](https://github.com/karthikeya1220/CodeClimb). Please run `npx tsc --noEmit`, `npx expo lint`, and `npx jest` before opening a PR.
+- **Contributing:** Read [CONTRIBUTING.md](CONTRIBUTING.md) — star the repo, fork it, and open a PR from your fork. Please run `npx tsc --noEmit`, `npx expo lint`, `npx prettier --check .`, and `npx jest` before opening a PR.
 - **License:** Released under the MIT License — see [LICENSE](LICENSE).
 
 <br />
